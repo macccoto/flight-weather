@@ -46,6 +46,11 @@ figure{margin:12px 0;border-top:1px solid var(--line);padding-top:8px}
 figcaption{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
 figcaption .sub{flex-basis:100%}
 figcaption .old{color:#b3261e;font-weight:600}
+figure.stale{border:3px solid #d9480f;border-radius:10px;padding:8px}
+figure.stale figcaption .sub.old{background:#d9480f;color:#fff;border-radius:6px;padding:4px 8px}
+#picklist fieldset{border:0;padding:0;margin:8px 0 0}
+#picklist legend{font-weight:600}
+#picklist label{display:flex;gap:8px;align-items:center;font-weight:400;min-height:36px}
 figcaption select{min-height:32px;padding:0 8px}
 figure .pic{display:block}
 .help{margin:6px 0;padding:6px 10px}
@@ -88,7 +93,13 @@ figure .pic{display:block}
 <p class="sub">これは試作版です。運航の判断は、必ず公式の最新情報で確認してください。</p>
 <p class="sub printonly" id="stamp"></p>
 <p class="sub">図の出典: <a target="_blank" rel="noopener" href="https://www.jma.go.jp/">気象庁ホームページ</a>(PDFは画像に変換して表示)。図の中の対象時刻も必ず確認してください。</p>
-<p class="noprint"><button id="reload" type="button">図を最新にする</button></p>
+<p class="noprint"><button id="reload" type="button">図を最新にする</button> <span class="sub" id="checked">開いている間は10分ごとに自動で確認します。</span></p>
+<p class="sub printonly" id="hiddennote"></p>
+<details class="noprint" id="pick">
+  <summary>表示する図を選ぶ <span class="sub" id="hiddencount"></span></summary>
+  <p class="sub">チェックを外した図は、この端末では表示も印刷もされません。</p>
+  <div id="picklist"></div>
+</details>
 
 <section class="card empty" id="memobox">
   <h2>ブリーフィングコメント</h2>
@@ -178,7 +189,18 @@ figure .pic{display:block}
   <p class="sub">空港の緯度・経度から計算した日本時間です。地形と標高は考慮していません。</p>
 </details>
 </div>
-<p><button id="reset" type="button">並び順と開閉を初期状態に戻す</button></p>
+<p><button id="reset" type="button">並び順・開閉・表示する図を初期状態に戻す</button></p>
+<details class="noprint" id="history">
+  <summary>更新の履歴</summary>
+  <p class="sub">2026年12月23日</p>
+  <ul>
+    <li>表示する図を選べるようにしました。図は10分ごとに自動で確認し、古い図は枠で目立たせます。並び順は、項目が増えても残ります。</li>
+    <li>衛星画像の可視と水蒸気を追加しました。</li>
+    <li>一括閲覧、24・48時間予想天気図、METAR・TAFと参考リンク、次のAIRAC日を追加しました。</li>
+    <li>高層天気図の立体表示を追加しました。</li>
+    <li>公開を始めました。</li>
+  </ul>
+</details>
 </main>
 
 <script id="calc">
@@ -319,9 +341,12 @@ for(const g of box.children){
   g.append(tools);
 }
 function apply(){
-  const saved=state.order;
-  if(saved&&!initialOrder.every(id=>saved.includes(id))) delete state.order;   // グループが増えたときは初期の順にする
-  for(const id of (state.order||initialOrder)) if(group(id)) box.append(group(id));
+  let order=initialOrder;
+  if(state.order){   // 保存した順は残し、増えたグループだけ、初期の順で前にあるものの後ろに入れる
+    order=state.order.filter(id=>initialOrder.includes(id));
+    initialOrder.forEach((id,i)=>{ if(!order.includes(id)) order.splice(i?order.indexOf(initialOrder[i-1])+1:0,0,id); });
+  }
+  for(const id of order) box.append(group(id));
   for(const id of initialOrder) group(id).open=(state.open||initialOpen)[id]??initialOpen[id];
   arrows();
 }
@@ -331,7 +356,30 @@ for(const g of box.children) g.addEventListener("toggle",()=>{
   if(before||bulk) return;
   state.open={}; for(const e of box.children) state.open[e.dataset.id]=e.open; save();
 });
-document.getElementById("reset").onclick=()=>{ if(bulk) setBulk(false); delete state.order; delete state.open; save(); apply(); };
+// 図ごとの表示・非表示
+const figs=[...box.querySelectorAll("figure[data-fig]")], picklist=document.getElementById("picklist");
+function showPicked(){
+  const off=new Set(state.hidden||[]);
+  for(const f of figs) f.hidden=off.has(f.dataset.fig);
+  for(const c of picklist.querySelectorAll("input")) c.checked=!off.has(c.value);
+  const n=figs.filter(f=>f.hidden).length;
+  document.getElementById("hiddencount").textContent=n?n+"枚を非表示中":"";
+  document.getElementById("hiddennote").textContent=n?"非表示にしている図が"+n+"枚あります。":"";
+}
+for(const g of box.children){
+  const own=figs.filter(f=>g.contains(f)); if(!own.length) continue;
+  const set=document.createElement("fieldset"), head=document.createElement("legend");
+  head.textContent=g.querySelector("summary").firstChild.textContent; set.append(head);
+  for(const f of own){
+    const c=document.createElement("input"), l=document.createElement("label");
+    c.type="checkbox"; c.value=f.dataset.fig;
+    c.onchange=()=>{ const off=new Set(state.hidden||[]); c.checked?off.delete(c.value):off.add(c.value); state.hidden=[...off]; save(); showPicked(); };
+    l.append(c,f.querySelector("figcaption a").textContent); set.append(l);
+  }
+  picklist.append(set);
+}
+showPicked();
+document.getElementById("reset").onclick=()=>{ if(bulk) setBulk(false); delete state.order; delete state.open; delete state.hidden; save(); apply(); showPicked(); };
 render();
 
 const memo=document.getElementById("memo");
@@ -380,7 +428,10 @@ const newest=async paths=>{
   return ok.sort((a,b)=>b.time-a.time)[0];
 };
 // 気象庁の各ページが表示しているファイル
+const pdfDone=new Map();
 async function pdfImage(info){   // PDFの1ページ目を画像にする
+  const made=pdfDone.get(info.path);
+  if(made&&made.time===info.time){ info.src=made.src; return info; }
   const lib="https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/";
   const pdfjs=await import(lib+"pdf.min.mjs");
   pdfjs.GlobalWorkerOptions.workerSrc=lib+"pdf.worker.min.mjs";
@@ -391,6 +442,7 @@ async function pdfImage(info){   // PDFの1ページ目を画像にする
   const canvas=document.createElement("canvas"); canvas.width=view.width; canvas.height=view.height;
   await page.render({canvasContext:canvas.getContext("2d"),viewport:view}).promise;
   info.src=canvas.toDataURL("image/png"); await task.destroy();
+  pdfDone.set(info.path,{time:info.time,src:info.src});
   return info;
 }
 // 高層天気図は 00UTC と 12UTC のうち、更新の新しいほうを使う
@@ -554,7 +606,8 @@ const FIGS={
 };
 async function show(key){
   const f=document.querySelector('[data-fig="'+key+'"]'), img=f.querySelector("img"), note=f.querySelector("figcaption .sub");
-  note.textContent="読み込み中…"; note.classList.remove("old"); img.hidden=true;
+  const had=!img.hidden;   // 前の図があれば、読み込む間も出しておく
+  note.textContent="読み込み中…"; note.classList.remove("old");
   try{
     const info=await FIGS[key]();
     img.src=info.src||full(info.path)+"?v="+info.time;
@@ -563,17 +616,21 @@ async function show(key){
     f.dataset.ver=info.label||"";
     note.textContent=(info.label||"")+(info.time?"ファイル更新: "+jst(info.time)+(hours>=12?"(約"+hours+"時間前。最新かどうか元のページで確認)":""):"更新時刻は不明です");
     note.classList.toggle("old",!info.time||hours>=12);
+    f.classList.toggle("stale",!info.time||hours>=12);
   }catch(e){
-    note.textContent="図を表示できませんでした。見出しのリンクから開いてください。"; note.classList.add("old");
+    img.hidden=!had;
+    note.textContent=had?"新しい図を取得できませんでした。前に取得した図を表示しています。":"図を表示できませんでした。見出しのリンクから開いてください。";
+    note.classList.add("old"); f.classList.add("stale");
   }
 }
 const ft=document.getElementById("ft");
 if(state.ft) ft.value=state.ft;
-ft.onchange=()=>{ state.ft=ft.value; save(); loading=show("low"); };
+const blank=key=>{ document.querySelector('[data-fig="'+key+'"] img').hidden=true; };
+ft.onchange=()=>{ state.ft=ft.value; save(); blank("low"); loading=show("low"); };
 const fl=document.getElementById("fl");
 for(let n=45;n>=5;n-=2){ const v=String(n).padStart(2,"0"); fl.add(new Option("FL"+v+"0",v)); }
 if(state.fl) fl.value=state.fl;
-fl.onchange=()=>{ state.fl=fl.value; save(); loading=show("maiji"); };
+fl.onchange=()=>{ state.fl=fl.value; save(); blank("maiji"); loading=show("maiji"); };
 let loading;
 for(const k of UPPER) FIGS[k]=upperChart(k);
 for(const n of ["FSAS24","FSAS48"]) FIGS[n.toLowerCase()]=async()=>pdfImage(await head("https://www.data.jma.go.jp/yoho/data/wxchart/quick/"+n+"_COLOR_ASIA.pdf"));
@@ -682,11 +739,19 @@ function setBulk(on){
   if(on) loadUpper();
 }
 bulkButton.onclick=()=>{ setBulk(!bulk); scrollTo(0,0); };
-document.getElementById("reload").onclick=async()=>{ await loadAll(); if(stack.open) buildStack(); };
-loadAll();
+let lastCheck=0;
+async function refresh(){
+  lastCheck=Date.now();
+  await loadAll(); if(stack.open) await buildStack();
+  document.getElementById("checked").textContent="最後の確認: "+jst(lastCheck)+"(10分ごとに自動)";
+}
+document.getElementById("reload").onclick=refresh;
+refresh();
+const due=()=>!document.hidden&&Date.now()-lastCheck>=600000;
+setInterval(()=>{ if(due()) refresh(); },60000);
 if(state.bulk) setBulk(true);
 // 日付が変わったら計算し直す
-document.addEventListener("visibilitychange",()=>{ if(!document.hidden) render(); });
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ render(); if(due()) refresh(); } });
 </script>
 </body>
 </html>
