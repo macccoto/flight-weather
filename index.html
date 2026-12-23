@@ -113,6 +113,8 @@ figure .pic{display:block}
   <summary>今の天気</summary>
   <figure data-fig="asas"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/fcd/yoho/data/wxchart/quick/ASAS_COLOR.pdf">地上解析天気図(PDF)</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/fcd/yoho/data/wxchart/quick/ASAS_COLOR.pdf"><img alt="地上解析天気図(PDF)" referrerpolicy="no-referrer" hidden></a></figure>
   <figure data-fig="sat"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/mscweb/data/himawari/sat_img.php">衛星画像(日本域・赤外)</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/mscweb/data/himawari/sat_img.php"><img alt="衛星画像(日本域・赤外)" referrerpolicy="no-referrer" hidden></a></figure>
+  <figure data-fig="satvis"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/mscweb/data/himawari/sat_img.php">衛星画像(日本域・可視)</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/mscweb/data/himawari/sat_img.php"><img alt="衛星画像(日本域・可視)" referrerpolicy="no-referrer" hidden></a></figure>
+  <figure data-fig="satwv"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/mscweb/data/himawari/sat_img.php">衛星画像(日本域・水蒸気)</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/mscweb/data/himawari/sat_img.php"><img alt="衛星画像(日本域・水蒸気)" referrerpolicy="no-referrer" hidden></a></figure>
   <figure data-fig="maiji"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_maiji.html">三十分大気解析(平面図)</a> <select id="fl" aria-label="三十分大気解析の高度" class="noprint"></select><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_maiji.html"><img alt="三十分大気解析(平面図)" referrerpolicy="no-referrer" hidden></a></figure>
 </details>
 <details data-id="upper">
@@ -412,6 +414,17 @@ const HELP={
   "低い雲や霧は赤外画像では見えにくい。実況でも確認する。",
   "帯状の雲は、前線やジェット気流の目安になる。"
  ],
+ "satvis": [
+  "太陽の光の反射を見る画像。雲が厚いほど白く見える。",
+  "低い雲や霧は、赤外画像より見つけやすい。",
+  "夜は写らず暗くなる。朝夕は暗く見えるので、赤外画像も使う。",
+  "雪が積もった所も白く見える。何枚か時間を追うと、雲は動く。"
+ ],
+ "satwv": [
+  "上層から中層の水蒸気の多さを見る画像。白いほど湿り、黒いほど乾いている。",
+  "低い雲や地上の様子は分からない。",
+  "白と黒の境目や流れの筋は、ジェット気流や気圧の谷の目安になる。"
+ ],
  "maiji": [
   "上で高度(FL)を選び、飛行予定の高度に合わせる。",
   "矢羽根は風。旗が50kt、長い線が10kt、短い線が5kt。",
@@ -517,12 +530,15 @@ for(const [key,lines] of Object.entries(HELP)){
   d.append(s,ul,n);
   document.querySelector('[data-fig="'+key+'"] figcaption').after(d);
 }
+function himawari(band){   // ファイル名は時刻(UTC)だけで毎日上書きされるので、更新時刻で選ぶ
+  const now=Math.floor(Date.now()/600000)*600000;
+  return newest([0,1,2,3,4,5].map(i=>{ const d=new Date(now-i*600000);
+    return "mscweb/data/himawari/img/jpn/jpn_"+band+"_"+String(d.getUTCHours()).padStart(2,"0")+String(d.getUTCMinutes()).padStart(2,"0")+".jpg"; }));
+}
 const FIGS={
-  sat:()=>{   // ファイル名は時刻(UTC)だけで毎日上書きされるので、更新時刻で選ぶ
-    const now=Math.floor(Date.now()/600000)*600000;
-    return newest([0,1,2,3,4,5].map(i=>{ const d=new Date(now-i*600000);
-      return "mscweb/data/himawari/img/jpn/jpn_b13_"+String(d.getUTCHours()).padStart(2,"0")+String(d.getUTCMinutes()).padStart(2,"0")+".jpg"; }));
-  },
+  sat:()=>himawari("b13"),
+  satvis:()=>himawari("b03"),
+  satwv:()=>himawari("b08"),
   maiji:async()=>{
     const list=await (await fetch(BASE+"airinfo/data/conf/list_maiji.js",{cache:"no-cache"})).text();
     const at=list.match(/ImageInfo\("(\d{14})"/)[1];
