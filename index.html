@@ -44,6 +44,15 @@ figcaption select{min-height:32px;padding:0 8px}
 figure .pic{display:block}
 .help{margin:6px 0;padding:6px 10px}
 .help ul{list-style:disc;padding-left:1.2em;margin:4px 0}
+#stage{position:relative;height:min(440px,100vw);overflow:hidden;background:#fff;border:1px solid var(--line);border-radius:8px;perspective:1600px;touch-action:none;cursor:grab;margin-top:8px}
+#world{position:absolute;left:16%;width:68%;top:49%;aspect-ratio:1703/1159;transform-style:preserve-3d}
+.layer{position:absolute;inset:0;border:1px solid;transform-style:preserve-3d;pointer-events:none}
+.layer canvas{display:block;width:100%;height:100%}
+.layer b{position:absolute;left:0;top:100%;font-size:11px;white-space:nowrap;background:#fff;padding:0 3px}
+.layer i{position:absolute;width:9px;height:9px;margin:-4.5px;border-radius:50%;background:#e00}
+#pole{position:absolute;width:2px;margin-left:-1px;background:#e00;transform-origin:50% 100%;pointer-events:none}
+#stack .row{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin-top:8px}
+#stack .row label{font-weight:400;margin:0}
 @media print{
   .help{display:none}
   figure{break-inside:avoid}
@@ -103,6 +112,20 @@ figure .pic{display:block}
 </details>
 <details data-id="upper">
   <summary>高層天気図</summary>
+  <details id="stack" class="noprint">
+    <summary>立体表示(300・500・700・850hPaを重ねる)</summary>
+    <p class="sub" id="stacknote">開くと読み込みます</p>
+    <div id="stage" aria-label="高層天気図の立体表示。指やマウスで動かすと回ります"><div id="world"><div id="pole"></div></div></div>
+    <div class="row" id="layers"></div>
+    <div class="row"><label for="gap">層の間隔</label><input id="gap" type="range" min="0" max="120" value="60"><button id="view0" type="button">元に戻す</button><button id="viewtop" type="button">真上から見る</button></div>
+    <details class="help"><summary>見方</summary><ul>
+      <li>下から 850hPa(約5,000ft)、700hPa(約10,000ft)、500hPa(約18,000ft)、300hPa(約30,000ft)。高さは標準大気の目安で、層の間隔は実際の比率ではありません。</li>
+      <li>指やマウスで左右に動かすと回り、上下に動かすと傾きます。</li>
+      <li>赤い点と縦の線は、選んだ空港の位置の目安です。</li>
+      <li>気圧の谷(等高度線が南へ張り出す所)が、上の層ほど西にずれていると、低気圧は発達しやすい傾向があります。</li>
+      <li>細かい数字は読めないので、下の元の図で確認してください。</li>
+    </ul><p class="sub">一般的な読み方のまとめです。図の中の凡例を優先してください。</p></details>
+  </details>
   <figure data-fig="aupq35" data-pdf><figcaption><a target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=upper">AUPQ35 300・500hPa天気図</a><span class="sub">開くと読み込みます</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=upper"><img alt="AUPQ35 300・500hPa天気図" referrerpolicy="no-referrer" hidden></a></figure>
   <figure data-fig="aupq78" data-pdf><figcaption><a target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=upper">AUPQ78 700・850hPa天気図</a><span class="sub">開くと読み込みます</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=upper"><img alt="AUPQ78 700・850hPa天気図" referrerpolicy="no-referrer" hidden></a></figure>
   <figure data-fig="axfe578" data-pdf><figcaption><a target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=nwp">AXFE578 500hPa渦度などの解析図</a><span class="sub">開くと読み込みます</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=nwp"><img alt="AXFE578 500hPa渦度などの解析図" referrerpolicy="no-referrer" hidden></a></figure>
@@ -466,6 +489,7 @@ async function show(key){
     img.src=info.src||full(info.path)+"?v="+info.time;
     await img.decode(); img.hidden=false;
     const hours=Math.floor((Date.now()-info.time)/3600000);
+    f.dataset.ver=info.label||"";
     note.textContent=(info.label||"")+(info.time?"ファイル更新: "+jst(info.time)+(hours>=12?"(約"+hours+"時間前。最新かどうか元のページで確認)":""):"更新時刻は不明です");
     note.classList.toggle("old",!info.time||hours>=12);
   }catch(e){
@@ -484,13 +508,93 @@ for(const k of UPPER) FIGS[k]=upperChart(k);
 // 高層天気図は重いので、グループを開いたとき(と印刷のとき)に読み込む
 let upperLoading=null;
 const loadUpper=()=>upperLoading||(upperLoading=Promise.all(UPPER.map(show)));
+// ---- 立体表示 ----
+// 上から 300, 500, 700, 850hPa。図の中の切り出し位置は、画像に対する割合
+const PANEL={x:0.0270,w:0.9460,h:0.4410,top:0.0411,bottom:0.5141};
+const LAYERS=[   // 下の層から順
+  {name:"850hPa 約5,000ft",fig:"aupq78",y:PANEL.bottom,color:[20,120,60]},
+  {name:"700hPa 約10,000ft",fig:"aupq78",y:PANEL.top,color:[150,90,0]},
+  {name:"500hPa 約18,000ft",fig:"aupq35",y:PANEL.bottom,color:[20,70,190]},
+  {name:"300hPa 約30,000ft",fig:"aupq35",y:PANEL.top,color:[130,30,140]}
+];
+// 緯度・経度を、図の中の位置(0〜1)にする。東経140度が縦のポーラーステレオ投影
+const PROJ={x0:0.682,y0:-0.377,k:1.152};
+function project(lat,lon){
+  const r=PROJ.k*Math.tan((90-lat)/2*R);
+  return [PROJ.x0+r*sin(lon-140), PROJ.y0+r*cos(lon-140)*1703/1159];
+}
+const stack=document.getElementById("stack"), stage=document.getElementById("stage"), world=document.getElementById("world"),
+      pole=document.getElementById("pole"), gap=document.getElementById("gap");
+let view={tilt:58,spin:-18};
+for(const [i,l] of LAYERS.entries()){
+  l.el=document.createElement("div"); l.el.className="layer"; l.el.style.borderColor=l.el.style.color="rgb("+l.color+")";
+  l.canvas=document.createElement("canvas"); l.canvas.width=900; l.canvas.height=Math.round(900*1159/1703);
+  const tag=document.createElement("b"); tag.textContent=l.name; l.dot=document.createElement("i");
+  l.el.append(l.canvas,tag,l.dot); world.append(l.el);
+  const c=document.createElement("input"); c.type="checkbox"; c.checked=true;
+  c.onchange=()=>{ l.el.hidden=!c.checked; };
+  const lab=document.createElement("label"); lab.style.color="rgb("+l.color+")"; lab.append(c," "+l.name);
+  document.getElementById("layers").prepend(lab);
+}
+function turn(){
+  world.style.transform="translateY(-50%) rotateX("+view.tilt+"deg) rotateZ("+view.spin+"deg)";
+  const g=+gap.value;
+  LAYERS.forEach((l,i)=>{ l.el.style.transform="translateZ("+(i-1.5)*g+"px)"; });
+  const [,,lat,lon]=AIRPORTS.find(a=>a[0]===sel.value), [u,v]=project(lat,lon);
+  for(const l of LAYERS){ l.dot.style.left=u*100+"%"; l.dot.style.top=v*100+"%"; }
+  pole.style.left=u*100+"%"; pole.style.top="calc("+v*100+"% - "+3*g+"px)"; pole.style.height=3*g+"px";
+  pole.style.transform="translateZ("+(-1.5*g)+"px) rotateX(-90deg)";
+}
+// 白い地を透明にし、線を層の色にする
+function draw(l){
+  const img=document.querySelector('[data-fig="'+l.fig+'"] img');
+  if(img.hidden||!img.naturalWidth) return false;
+  const x=l.canvas.getContext("2d",{willReadFrequently:true}), W=l.canvas.width, H=l.canvas.height;
+  x.fillStyle="#fff"; x.fillRect(0,0,W,H);
+  x.drawImage(img, PANEL.x*img.naturalWidth, l.y*img.naturalHeight, PANEL.w*img.naturalWidth, PANEL.h*img.naturalHeight, 0,0,W,H);
+  const d=x.getImageData(0,0,W,H), p=d.data;
+  for(let i=0;i<p.length;i+=4){
+    const a=Math.min(255,(255-p[i])*1.6);
+    p[i]=l.color[0]; p[i+1]=l.color[1]; p[i+2]=l.color[2]; p[i+3]=a;
+  }
+  x.putImageData(d,0,0);
+  return true;
+}
+async function buildStack(){
+  const note=document.getElementById("stacknote");
+  note.textContent="読み込み中…"; note.classList.remove("old");
+  await loadUpper();
+  const ok=LAYERS.map(draw).filter(Boolean).length;
+  const ver=k=>(document.querySelector('[data-fig="'+k+'"]').dataset.ver||"").replace(" / ","");
+  const mixed=ver("aupq35")!==ver("aupq78");
+  note.textContent=ok<4?"図を表示できない層があります。下の元の図を確認してください。"
+    :"300・500hPa: "+ver("aupq35")+" / 700・850hPa: "+ver("aupq78")+(mixed?"(時刻が違います。比べるときは注意)":"。対象日時は下の元の図で確認してください。");
+  note.classList.toggle("old",ok<4||mixed);
+  turn();
+}
+let drag=null;
+stage.onpointerdown=e=>{ drag={x:e.clientX,y:e.clientY,...view}; stage.setPointerCapture(e.pointerId); };
+stage.onpointermove=e=>{
+  if(!drag) return;
+  view={spin:drag.spin+(e.clientX-drag.x)*0.4, tilt:Math.min(75,Math.max(0,drag.tilt-(e.clientY-drag.y)*0.4))};
+  turn();
+};
+stage.onpointerup=stage.onpointercancel=()=>{ drag=null; };
+gap.oninput=turn;
+document.getElementById("view0").onclick=()=>{ view={tilt:58,spin:-18}; gap.value=60; turn(); };
+document.getElementById("viewtop").onclick=()=>{ view={tilt:0,spin:0}; turn(); };
+sel.addEventListener("change",turn);
+stack.open=!!state.stack;
+stack.addEventListener("toggle",()=>{ state.stack=stack.open; save(); if(stack.open) buildStack(); });
+turn();
+
 const loadAll=()=>{
   upperLoading=null;
   const rest=Promise.all(Object.keys(FIGS).filter(k=>!UPPER.includes(k)).map(show));
   return loading=group("upper").open?Promise.all([rest,loadUpper()]):rest;
 };
 group("upper").addEventListener("toggle",()=>{ if(group("upper").open) loadUpper(); });
-document.getElementById("reload").onclick=loadAll;
+document.getElementById("reload").onclick=async()=>{ await loadAll(); if(stack.open) buildStack(); };
 loadAll();
 // 日付が変わったら計算し直す
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden) render(); });
