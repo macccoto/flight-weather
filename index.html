@@ -54,6 +54,12 @@ figcaption{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
 figcaption .sub{flex-basis:100%}
 figcaption .old{color:#b3261e;font-weight:600}
 figure.stale{border:3px solid #d9480f;border-radius:10px;padding:8px}
+.wx{margin:10px 0;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.wx pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:1rem}
+.wx p{margin:0}
+#wxstat.old{color:#b3261e;font-weight:600}
+.wx.stale{border:3px solid #d9480f}
+.wx.stale p{background:#d9480f;color:#fff;border-radius:6px;padding:4px 8px}
 figure.stale figcaption .sub.old{background:#d9480f;color:#fff;border-radius:6px;padding:4px 8px}
 #picklist fieldset{border:0;padding:0;margin:8px 0 0}
 #picklist legend{font-weight:600}
@@ -131,6 +137,10 @@ figure .pic{display:block}
 <details data-id="metar" open>
   <summary>METAR・TAF</summary>
   <p class="sub" id="metarnote"></p>
+  <p class="sub" id="wxstat">読み込み中…</p>
+  <div class="wx" id="wxmetar" hidden><b></b><pre></pre><p class="sub"></p></div>
+  <div class="wx" id="wxtaf" hidden><b></b><pre></pre><p class="sub"></p></div>
+  <p class="sub">出典: aviationweather.gov(米国海洋大気庁)。自動で取得した電文で、最新でない場合があります。運航の判断は公式の情報で確認してください。</p>
   <ul><li><a id="metar" target="_blank" rel="noopener" href="https://aviationweather.gov/data/metar/">METAR・TAFを開く</a></li></ul>
   <p class="sub">Aviation Weather Center(米国)のページが開きます。TAFは、開いた先で「TAFs」をオンにしてください。</p>
 </details>
@@ -208,6 +218,7 @@ figure .pic{display:block}
   <summary>更新の履歴</summary>
   <p class="sub">2026年12月23日</p>
   <ul>
+    <li>METAR・TAFの電文をページ内に表示するようにしました。</li>
     <li>空港を全国に広げ、よく使う空港を選べるようにしました。</li>
     <li>表示する図を選べるようにしました。図は10分ごとに自動で確認し、古い図は枠で目立たせます。並び順は、項目が増えても残ります。</li>
     <li>衛星画像の可視と水蒸気を追加しました。</li>
@@ -461,6 +472,39 @@ const km=(a,b)=>{ const R=Math.PI/180, x=(b[3]-a[3])*R*Math.cos((a[2]+b[2])/2*R)
 // 通報がない空港は、近くの空港を代わりにする(小月は北九州)
 const nearest=(a,need)=>a[0]==="RJOZ"?airport("RJFR"):AIRPORTS.filter(b=>b[5]>=need).sort((p,q)=>km(a,p)-km(a,q))[0];
 
+// METAR・TAF。GitHub の自動実行が data ブランチに置くファイルを読む
+var wx=null, wxFailed=false;
+const WX_URL=["localhost","127.0.0.1"].includes(location.hostname)?"wx.json"
+  :"https://raw.githubusercontent.com/macccoto/flight-weather/data/wx.json";
+async function loadWx(){
+  try{ const r=await fetch(WX_URL,{cache:"no-cache"}); if(!r.ok) throw r.status; wx=await r.json(); wxFailed=false; }
+  catch(e){ wxFailed=true; }
+  showWx();
+}
+const wxTime=sec=>{ const d=new Date(sec*1000+9*3600000), p=n=>String(n).padStart(2,"0");
+  return (d.getUTCMonth()+1)+"/"+d.getUTCDate()+" "+p(d.getUTCHours())+":"+p(d.getUTCMinutes())+" 日本時間"; };
+const wxAge=sec=>{ const m=Math.max(0,Math.round((Date.now()/1000-sec)/60)); return m<60?m+"分前":"約"+Math.floor(m/60)+"時間前"; };
+function showWx(){
+  const stat=document.getElementById("wxstat"), here=airport(sel.value);
+  for(const [kind,label,limit] of [["metar","METAR",90],["taf","TAF",720]]){
+    const box=document.getElementById("wx"+kind), has=a=>wx&&wx[kind][a[0]];
+    let from=has(here)?here:null;
+    if(!from&&wx) from=here[0]==="RJOZ"&&has(airport("RJFR"))?airport("RJFR")
+      :AIRPORTS.filter(has).sort((p,q)=>km(here,p)-km(here,q))[0];
+    box.hidden=!from;
+    if(!from) continue;
+    const item=wx[kind][from[0]], old=Date.now()/1000-item.t>limit*60;
+    box.querySelector("b").textContent=label+" "+from[1]+" "+from[0]+(from===here?"":"(約"+km(here,from)+"km離れた空港)");
+    box.querySelector("pre").textContent=item.raw.replace(/ (BECMG|TEMPO|FM\d{6})/g,"\n  $1");
+    box.querySelector("p").textContent=(kind==="metar"?"観測: ":"発表: ")+wxTime(item.t)+"("+wxAge(item.t)+(old?"。古いので公式の情報を確認":"")+")";
+    box.classList.toggle("stale",old);
+  }
+  const late=wx&&Date.now()/1000-wx.fetched>3600;
+  stat.textContent=!wx?(wxFailed?"METAR・TAFを取得できませんでした。下のリンクで確認してください。":"読み込み中…")
+    :"取得: "+wxTime(wx.fetched)+"("+wxAge(wx.fetched)+")"+(late?" 自動取得が遅れているか、止まっています。":"")+(wxFailed?" 再読み込みに失敗したため、前に取得した内容です。":"");
+  stat.classList.toggle("old",!!(late||wxFailed));
+}
+
 function render(){
   const [,name,lat,lon]=AIRPORTS.find(a=>a[0]===sel.value);
   const j=new Date(Date.now()+9*3600000), y=j.getUTCFullYear(), m=j.getUTCMonth()+1, d=j.getUTCDate();
@@ -474,6 +518,7 @@ function render(){
   if(from!==here) msg=name+"はMETAR・TAFの情報がないため、約"+km(here,from)+"km離れた"+from[1]+"を表示します。"+(km(here,from)>300?"遠いので、この空港の天気の参考にはなりません。":"");
   else if(here[5]===1){ const t=nearest(here,2); msg=name+"はTAFがありません。TAFは約"+km(here,t)+"km離れた"+t[1]+"("+t[0]+")などを確認してください。"; }
   document.getElementById("metarnote").textContent=msg;
+  showWx();
   for(const b of document.getElementById("favs").children) b.setAttribute("aria-pressed",b.textContent===name);
   // AIRAC は28日ごと。基準: 2026年11月26日
   const base=Date.UTC(2026,10,26), today=Date.UTC(y,m-1,d);
@@ -932,11 +977,12 @@ bulkButton.onclick=()=>{ setBulk(!bulk); scrollTo(0,0); };
 let lastCheck=0;
 async function refresh(){
   lastCheck=Date.now();
-  await loadAll(); if(stack.open) await buildStack();
+  await Promise.all([loadWx(),loadAll()]); if(stack.open) await buildStack();
   document.getElementById("checked").textContent="最後の確認: "+jst(lastCheck)+"(10分ごとに自動)";
 }
 document.getElementById("reload").onclick=refresh;
 refresh();
+setInterval(showWx,60000);
 const due=()=>!document.hidden&&Date.now()-lastCheck>=600000;
 setInterval(()=>{ if(due()) refresh(); },60000);
 if(state.bulk) setBulk(true);
