@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>気象資料まとめ</title>
+<style>
+:root{--bg:#f6f6f3;--card:#fff;--ink:#1d2420;--sub:#59635d;--line:#d8dcd7;--accent:#1f6b4f}
+@media (prefers-color-scheme:dark){:root{--bg:#141715;--card:#1e2320;--ink:#e8ebe8;--sub:#a3ada6;--line:#333a35;--accent:#7fd0ac}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif;overflow-wrap:anywhere}
+main{max-width:720px;margin:0 auto;padding:0 12px 32px}
+.bar{position:sticky;top:0;background:var(--bg);padding:10px 0;border-bottom:1px solid var(--line);z-index:1}
+label{font-weight:600;margin-right:8px}
+select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:4px 12px}
+button:disabled{opacity:.35}
+h1{font-size:1.25rem;margin:16px 0 4px}
+h2{font-size:1rem;margin:0}
+.sub{color:var(--sub);font-size:.85rem;margin:4px 0}
+.card,details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:12px}
+summary{cursor:pointer;font-weight:600;min-height:32px}
+.tools{display:flex;gap:8px;justify-content:flex-end}
+ul{list-style:none;margin:8px 0;padding:0}
+li a{display:block;padding:10px 0;border-bottom:1px solid var(--line)}
+a{color:var(--accent)}
+img{display:block;width:100%;height:auto;background:#fff;border-radius:8px}
+dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0 0}
+dl div{border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+dt{font-size:.8rem;color:var(--sub)}
+dd{margin:0;font-size:1.25rem;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;font-size:.75rem;border:1px solid var(--accent);color:var(--accent);border-radius:99px;padding:0 8px;margin-left:6px}
+textarea{width:100%;min-height:9em;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:8px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bar label{margin:0}
+#print{margin-left:auto}
+.printonly{display:none}
+#memotext{white-space:pre-wrap}
+figure{margin:12px 0;border-top:1px solid var(--line);padding-top:8px}
+figcaption{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+figcaption .sub{flex-basis:100%}
+figcaption .old{color:#b3261e;font-weight:600}
+figcaption select{min-height:32px;padding:0 8px}
+figure .pic{display:block}
+.help{margin:6px 0;padding:6px 10px}
+.help ul{list-style:disc;padding-left:1.2em;margin:4px 0}
+@media print{
+  .help{display:none}
+  figure{break-inside:avoid}
+  figcaption a::after{content:" / 出典: 気象庁ホームページ(" attr(href) ")";font-size:8pt}
+  [data-fig=asas] figcaption a::after,[data-pdf] figcaption a::after{content:" / 気象庁ホームページ(" attr(href) ")を画像に変換して作成"}
+  :root{--bg:#fff;--card:#fff;--ink:#000;--sub:#333;--line:#999;--accent:#000}
+  body{font-size:11pt} main{max-width:none;padding:0}
+  .bar,.tools,button,textarea,#place,.noprint{display:none!important}
+  .printonly{display:block}
+  .card,details{break-inside:avoid;margin-top:8px;padding:8px}
+  li a{padding:2px 0;text-decoration:none}
+  img{max-height:150mm;object-fit:contain}
+  dl{grid-template-columns:repeat(5,minmax(0,1fr))}
+  #memobox.empty{display:none}
+}
+</style>
+</head>
+<body>
+<main>
+<div class="bar">
+  <label for="ap">空港</label><select id="ap"></select>
+  <button id="print" type="button">印刷する</button>
+</div>
+<h1>気象資料まとめ</h1>
+<p class="sub">これは試作版です。運航の判断は、必ず公式の最新情報で確認してください。</p>
+<p class="sub printonly" id="stamp"></p>
+<p class="sub">図の出典: <a target="_blank" rel="noopener" href="https://www.jma.go.jp/">気象庁ホームページ</a>(PDFは画像に変換して表示)。図の中の対象時刻も必ず確認してください。</p>
+<p class="noprint"><button id="reload" type="button">図を最新にする</button></p>
+
+<section class="card empty" id="memobox">
+  <h2>ブリーフィングコメント</h2>
+  <p class="sub" id="memoat"></p>
+  <textarea id="memo" aria-label="ブリーフィングコメント" placeholder="ここに入力すると、この端末に保存され、印刷にも入ります。"></textarea>
+  <div class="printonly" id="memotext"></div>
+</section>
+
+<section class="card" id="place">
+  <h2>空港別の資料 <span id="apname"></span></h2>
+  <p class="sub">未設定です(資料のURLが未指定のため)。</p>
+</section>
+
+<div id="groups">
+<details data-id="now" open>
+  <summary>今の天気</summary>
+  <figure data-fig="asas"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/fcd/yoho/data/wxchart/quick/ASAS_COLOR.pdf">地上解析天気図(PDF)</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/fcd/yoho/data/wxchart/quick/ASAS_COLOR.pdf"><img alt="地上解析天気図(PDF)" referrerpolicy="no-referrer" hidden></a></figure>
+  <figure data-fig="sat"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/mscweb/data/himawari/sat_img.php">衛星画像(日本域・赤外)</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/mscweb/data/himawari/sat_img.php"><img alt="衛星画像(日本域・赤外)" referrerpolicy="no-referrer" hidden></a></figure>
+  <figure data-fig="maiji"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_maiji.html">三十分大気解析(平面図)</a> <select id="fl" aria-label="三十分大気解析の高度" class="noprint"></select><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_maiji.html"><img alt="三十分大気解析(平面図)" referrerpolicy="no-referrer" hidden></a></figure>
+</details>
+<details data-id="airspace" open>
+  <summary>空域と悪天</summary>
+  <figure data-fig="fbjp"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/pict/fbjp/fbjp.png">国内悪天予想図</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/pict/fbjp/fbjp.png"><img alt="国内悪天予想図" referrerpolicy="no-referrer" hidden></a></figure>
+  <figure data-fig="low"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_low-level_sigwx.html?area=fbos">下層悪天予想図(西日本)</a> <select id="ft" aria-label="下層悪天予想図の予想時間" class="noprint"><option value="03">FT3</option><option value="06">FT6</option><option value="09">FT9</option><option value="39">時系列図</option></select><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_low-level_sigwx.html?area=fbos"><img alt="下層悪天予想図(西日本)" referrerpolicy="no-referrer" hidden></a></figure>
+  <figure data-fig="sigmet"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_sigmet.html">SIGMET 福岡FIR</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_sigmet.html"><img alt="SIGMET 福岡FIR" referrerpolicy="no-referrer" hidden></a></figure>
+  <figure data-fig="airspace"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_ajpn_cmnt_airspace.html">航空気象解説報(国内空域)</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_ajpn_cmnt_airspace.html"><img alt="航空気象解説報(国内空域)" referrerpolicy="no-referrer" hidden></a></figure>
+  <figure data-fig="aerodrome"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_ajpn_cmnt_aerodrome.html">航空気象解説報(飛行場)</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_ajpn_cmnt_aerodrome.html"><img alt="航空気象解説報(飛行場)" referrerpolicy="no-referrer" hidden></a></figure>
+  <figure data-fig="fxjp"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/awfo_fxjp106/awfo_fxjp106.html">国内航空路予想断面図</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/awfo_fxjp106/awfo_fxjp106.html"><img alt="国内航空路予想断面図" referrerpolicy="no-referrer" hidden></a></figure>
+</details>
+<details data-id="upper">
+  <summary>高層天気図</summary>
+  <figure data-fig="aupq35" data-pdf><figcaption><a target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=upper">AUPQ35 300・500hPa天気図</a><span class="sub">開くと読み込みます</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=upper"><img alt="AUPQ35 300・500hPa天気図" referrerpolicy="no-referrer" hidden></a></figure>
+  <figure data-fig="aupq78" data-pdf><figcaption><a target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=upper">AUPQ78 700・850hPa天気図</a><span class="sub">開くと読み込みます</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=upper"><img alt="AUPQ78 700・850hPa天気図" referrerpolicy="no-referrer" hidden></a></figure>
+  <figure data-fig="axfe578" data-pdf><figcaption><a target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=nwp">AXFE578 500hPa渦度などの解析図</a><span class="sub">開くと読み込みます</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=nwp"><img alt="AXFE578 500hPa渦度などの解析図" referrerpolicy="no-referrer" hidden></a></figure>
+  <figure data-fig="auxn50" data-pdf><figcaption><a target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=upper">AUXN50 北半球500hPa天気図</a><span class="sub">開くと読み込みます</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=upper"><img alt="AUXN50 北半球500hPa天気図" referrerpolicy="no-referrer" hidden></a></figure>
+  <figure data-fig="fxfe502" data-pdf><figcaption><a target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=nwp">FXFE502 12・24時間予想図</a><span class="sub">開くと読み込みます</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=nwp"><img alt="FXFE502 12・24時間予想図" referrerpolicy="no-referrer" hidden></a></figure>
+  <figure data-fig="fxfe5782" data-pdf><figcaption><a target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=nwp">FXFE5782 12・24時間予想図</a><span class="sub">開くと読み込みます</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=nwp"><img alt="FXFE5782 12・24時間予想図" referrerpolicy="no-referrer" hidden></a></figure>
+  <figure data-fig="fxjp854" data-pdf><figcaption><a target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=nwp">FXJP854 850hPa相当温位・風の予想図</a><span class="sub">開くと読み込みます</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/numericmap/#type=nwp"><img alt="FXJP854 850hPa相当温位・風の予想図" referrerpolicy="no-referrer" hidden></a></figure>
+</details>
+<details data-id="sky">
+  <summary>日と月<span class="tag">計算値</span></summary>
+  <p class="sub" id="when"></p>
+  <dl id="sky"></dl>
+  <p class="sub">空港の緯度・経度から計算した日本時間です。地形と標高は考慮していません。</p>
+</details>
+</div>
+<p><button id="reset" type="button">並び順と開閉を初期状態に戻す</button></p>
+</main>
+
+<script id="calc">
+// 空港の位置(度)。出典: 各空港の Wikipedia 記事(2026-12-23 参照)
+const AIRPORTS = [
+  ["RJOZ","小月",34.0453,131.0522],
+  ["RJCC","新千歳",42.7753,141.6925],
+  ["RJSS","仙台",38.1397,140.9169],
+  ["RJAA","成田",35.7653,140.3856],
+  ["RJTT","羽田",35.5533,139.7811],
+  ["RJGG","中部",34.8583,136.8053],
+  ["RJOO","伊丹",34.7844,135.4392],
+  ["RJBB","関西",34.4306,135.2303],
+  ["RJOA","広島",34.4361,132.9194],
+  ["RJDC","山口宇部",33.9300,131.2786],
+  ["RJFR","北九州",33.8456,131.0350],
+  ["RJFF","福岡",33.5844,130.4517],
+  ["RJFK","鹿児島",31.8033,130.7169],
+  ["ROAH","那覇",26.1958,127.6458]
+];
+const R = Math.PI/180, sin = x=>Math.sin(x*R), cos = x=>Math.cos(x*R);
+const norm = x => ((x%360)+360)%360;
+// J2000.0 からの日数(力学時。2020年代の差 約69秒を加える)
+const days = ms => ms/86400000 + 2440587.5 - 2451545.0 + 69/86400;
+
+function sunEcl(d){
+  const g = 357.529 + 0.98560028*d;
+  return {lon: norm(280.459 + 0.98564736*d + 1.915*sin(g) + 0.020*sin(2*g)), lat:0};
+}
+// Meeus の月の位置の主要項
+function moonEcl(d){
+  const T = d/36525;
+  const L = 218.3164477 + 481267.88123421*T, D = 297.8501921 + 445267.1114034*T,
+        M = 357.5291092 + 35999.0502909*T, m = 134.9633964 + 477198.8675055*T,
+        F = 93.2720950 + 483202.0175233*T;
+  const lon = L + 6.288774*sin(m) + 1.274027*sin(2*D-m) + 0.658314*sin(2*D) + 0.213618*sin(2*m)
+    - 0.185116*sin(M) - 0.114332*sin(2*F) + 0.058793*sin(2*D-2*m) + 0.057066*sin(2*D-M-m)
+    + 0.053322*sin(2*D+m) + 0.045758*sin(2*D-M) - 0.040923*sin(M-m) - 0.034720*sin(D)
+    - 0.030383*sin(M+m) + 0.015327*sin(2*D-2*F) - 0.012528*sin(m+2*F) + 0.010980*sin(m-2*F);
+  const lat = 5.128122*sin(F) + 0.280602*sin(m+F) + 0.277693*sin(m-F) + 0.173237*sin(2*D-F)
+    + 0.055413*sin(2*D-m+F) + 0.046271*sin(2*D-m-F) + 0.032573*sin(2*D+F) + 0.017198*sin(2*m+F);
+  const par = 0.950724 + 0.051818*cos(m) + 0.009531*cos(2*D-m) + 0.007843*cos(2*D) + 0.002824*cos(2*m);
+  return {lon: norm(lon), lat, par};
+}
+function altitude(ecl, d, lat, lon){
+  const e = 23.439 - 0.00000036*d, l = ecl.lon, b = ecl.lat;
+  const ra = Math.atan2(sin(l)*cos(e) - Math.tan(b*R)*sin(e), cos(l))/R;
+  const dec = Math.asin(sin(b)*cos(e) + cos(b)*sin(e)*sin(l))/R;
+  const H = 280.46061837 + 360.98564736629*(d - 69/86400) + lon - ra;
+  return Math.asin(sin(lat)*sin(dec) + cos(lat)*cos(dec)*cos(H))/R;
+}
+// 地平線からの超過分。0 を上向きに横切れば出、下向きなら入り
+const sunOver = (ms,lat,lon) => { const d=days(ms); return altitude(sunEcl(d),d,lat,lon) + 0.833; };
+const moonOver = (ms,lat,lon) => { const d=days(ms), m=moonEcl(d);
+  return altitude(m,d,lat,lon) - (m.par - 0.5667); };
+
+function riseSet(f, start, lat, lon){
+  let rise=null, set=null, step=600000, a=f(start,lat,lon);
+  for(let t=start; t<start+86400000; t+=step){
+    const b=f(t+step,lat,lon);
+    if((a<0)!==(b<0)){
+      let lo=t, hi=t+step;
+      for(let i=0;i<20;i++){ const mid=(lo+hi)/2; if((f(mid,lat,lon)<0)===(a<0)) lo=mid; else hi=mid; }
+      if(a<0) rise=lo; else set=lo;
+    }
+    a=b;
+  }
+  return {rise,set};
+}
+// 正午の月齢 = 直前の新月(朔)からの日数
+function moonAge(noon){
+  const phase = ms => { const d=days(ms); return norm(moonEcl(d).lon - sunEcl(d).lon); };
+  let t=noon - phase(noon)/12.1908*86400000;
+  for(let i=0;i<6;i++){ let p=phase(t); if(p>180) p-=360; t-=p/12.1908*86400000; }
+  if(t>noon) t-=29.53*86400000;
+  return (noon-t)/86400000;
+}
+// ymd は日本の日付
+function almanac(y,m,d,lat,lon){
+  const start = Date.UTC(y,m-1,d) - 9*3600000;
+  return {sun: riseSet(sunOver,start,lat,lon), moon: riseSet(moonOver,start,lat,lon), age: moonAge(start+12*3600000)};
+}
+function hm(ms){
+  if(ms===null) return "なし";
+  const x=new Date(Math.round(ms/60000)*60000 + 9*3600000);
+  return x.getUTCHours()+":"+String(x.getUTCMinutes()).padStart(2,"0");
+}
+</script>
+
+<script>
+const KEY="wxpage.v1", sel=document.getElementById("ap"), box=document.getElementById("groups");
+const initialOrder=[...box.children].map(e=>e.dataset.id), initialOpen={now:true,airspace:true,upper:false,sky:false};
+let state={};
+try{ state=JSON.parse(localStorage.getItem(KEY))||{}; }catch(e){}
+const save=()=>{ try{ localStorage.setItem(KEY,JSON.stringify(state)); }catch(e){} };
+const group=id=>box.querySelector('[data-id="'+id+'"]');
+
+for(const [code,name] of AIRPORTS) sel.add(new Option(name+" "+code, code));
+if(AIRPORTS.some(a=>a[0]===state.ap)) sel.value=state.ap;
+
+function render(){
+  const [,name,lat,lon]=AIRPORTS.find(a=>a[0]===sel.value);
+  const j=new Date(Date.now()+9*3600000), y=j.getUTCFullYear(), m=j.getUTCMonth()+1, d=j.getUTCDate();
+  const a=almanac(y,m,d,lat,lon);
+  document.getElementById("apname").textContent="("+name+")";
+  document.getElementById("when").textContent=y+"年"+m+"月"+d+"日(日本時間)/"+name;
+  document.getElementById("sky").innerHTML=[["日の出",hm(a.sun.rise)],["日の入り",hm(a.sun.set)],
+    ["月の出",hm(a.moon.rise)],["月の入り",hm(a.moon.set)],["月齢(正午)",a.age.toFixed(1)]]
+    .map(([k,v])=>"<div><dt>"+k+"</dt><dd>"+v+"</dd></div>").join("");
+}
+sel.onchange=()=>{ state.ap=sel.value; save(); render(); };
+
+function arrows(){
+  const all=[...box.children];
+  all.forEach((g,i)=>{ const [up,down]=g.querySelectorAll(".tools button"); up.disabled=i===0; down.disabled=i===all.length-1; });
+}
+for(const g of box.children){
+  const tools=document.createElement("div"); tools.className="tools";
+  for(const [label,dir] of [["↑ 上へ",-1],["↓ 下へ",1]]){
+    const b=document.createElement("button"); b.type="button"; b.textContent=label;
+    b.onclick=()=>{
+      if(dir<0) box.insertBefore(g,g.previousElementSibling); else box.insertBefore(g.nextElementSibling,g);
+      state.order=[...box.children].map(e=>e.dataset.id); save(); arrows();
+    };
+    tools.append(b);
+  }
+  g.append(tools);
+}
+function apply(){
+  const saved=state.order;
+  if(saved&&!saved.includes("upper")){ const i=saved.indexOf("sky"); saved.splice(i<0?saved.length:i,0,"upper"); }
+  for(const id of (state.order||initialOrder)) if(group(id)) box.append(group(id));
+  for(const id of initialOrder) group(id).open=(state.open||initialOpen)[id]??initialOpen[id];
+  arrows();
+}
+apply();
+let before=null;   // 印刷のために一時的に開く前の状態
+for(const g of box.children) g.addEventListener("toggle",()=>{
+  if(before) return;
+  state.open={}; for(const e of box.children) state.open[e.dataset.id]=e.open; save();
+});
+document.getElementById("reset").onclick=()=>{ delete state.order; delete state.open; save(); apply(); };
+render();
+
+const memo=document.getElementById("memo");
+const jst=ms=>new Date(ms).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})+" 日本時間";
+function showMemo(){
+  memo.value=state.memo||"";
+  document.getElementById("memotext").textContent=memo.value;
+  document.getElementById("memoat").textContent=memo.value?"最終入力: "+jst(state.memoAt):"";
+  document.getElementById("memobox").classList.toggle("empty",!memo.value);
+}
+memo.oninput=()=>{
+  state.memo=memo.value; state.memoAt=Date.now(); save();
+  const at=memo.selectionStart; showMemo(); memo.setSelectionRange(at,at);
+};
+showMemo();
+
+function openForPrint(){
+  render();
+  document.getElementById("stamp").textContent="印刷: "+jst(Date.now())+" / 日と月の空港: "+sel.selectedOptions[0].text;
+  if(!before){ before=[...box.children].map(g=>[g,g.open]); before.forEach(([g])=>g.open=true); }
+}
+addEventListener("beforeprint",openForPrint);
+addEventListener("afterprint",()=>{
+  if(!before) return;
+  before.forEach(([g,o])=>g.open=o);
+  setTimeout(()=>{ before=null; });
+});
+document.getElementById("print").onclick=async()=>{
+  openForPrint();
+  // 読み込み中の図を待つ(最長30秒)
+  await Promise.race([Promise.all([loading,loadUpper()]), new Promise(r=>setTimeout(r,30000))]);
+  print();
+};
+// ---- 図の読み込み ----
+const BASE="https://www.data.jma.go.jp/";
+const full=p=>p.startsWith("https:")?p:BASE+p;
+async function head(path){
+  const r=await fetch(full(path),{method:"HEAD",cache:"no-cache"});
+  if(!r.ok) throw new Error(r.status);
+  const t=Date.parse(r.headers.get("last-modified"));
+  return {path,time:isNaN(t)?0:t};
+}
+const newest=async paths=>{
+  const ok=(await Promise.allSettled(paths.map(head))).filter(x=>x.status==="fulfilled").map(x=>x.value);
+  if(!ok.length) throw new Error("none");
+  return ok.sort((a,b)=>b.time-a.time)[0];
+};
+// 気象庁の各ページが表示しているファイル
+async function pdfImage(info){   // PDFの1ページ目を画像にする
+  const lib="https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/";
+  const pdfjs=await import(lib+"pdf.min.mjs");
+  pdfjs.GlobalWorkerOptions.workerSrc=lib+"pdf.worker.min.mjs";
+  const task=pdfjs.getDocument({url:full(info.path)+"?v="+info.time,isEvalSupported:false,
+    cMapUrl:"https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/cmaps/",cMapPacked:true});
+  const page=await (await task.promise).getPage(1);
+  const view=page.getViewport({scale:1800/page.getViewport({scale:1}).width});
+  const canvas=document.createElement("canvas"); canvas.width=view.width; canvas.height=view.height;
+  await page.render({canvasContext:canvas.getContext("2d"),viewport:view}).promise;
+  info.src=canvas.toDataURL("image/png"); await task.destroy();
+  return info;
+}
+// 高層天気図は 00UTC と 12UTC のうち、更新の新しいほうを使う
+const UPPER=["aupq35","aupq78","axfe578","auxn50","fxfe502","fxfe5782","fxjp854"];
+const upperChart=key=>async()=>{
+  const info=await newest(["00","12"].map(t=>"https://www.jma.go.jp/bosai/numericmap/data/nwpmap/"+key+"_"+t+".pdf"));
+  info.label=info.path.slice(-6,-4)+"UTC版 / ";
+  return pdfImage(info);
+};
+const HELP={
+ "asas": [
+  "右下や左上の時刻(UTC)を確認する。日本時間は+9時間。",
+  "H は高気圧、L は低気圧。矢印と数字は進む向きと速さ(KT)。",
+  "等圧線の間隔が狭いほど風が強い。",
+  "[GW]は強風、[SW]は暴風、[TW]は台風、FOG[W]は濃霧の海上警報。",
+  "前線の近くは雲、降水、風の急変に注意。"
+ ],
+ "sat": [
+  "赤外画像は、白いほど雲の頂が高く冷たい。",
+  "白く丸い塊は、発達した積乱雲の可能性がある。",
+  "低い雲や霧は赤外画像では見えにくい。実況でも確認する。",
+  "帯状の雲は、前線やジェット気流の目安になる。"
+ ],
+ "maiji": [
+  "上で高度(FL)を選び、飛行予定の高度に合わせる。",
+  "矢羽根は風。旗が50kt、長い線が10kt、短い線が5kt。",
+  "赤い線は気温(T)。",
+  "黄土色の線は鉛直の風の変化(VWS、kt/1000ft)。値が大きい所は乱気流に注意。"
+ ],
+ "fbjp": [
+  "VALID が対象時刻、ISSUED が発表時刻(UTC)。",
+  "雲の形の線で囲んだ所が悪天域。横の箱の数字は上端と下端の高度(100ft単位)。",
+  "山形の記号は乱気流、U字の記号は着氷。二重の形は強度が強い(SEV)。",
+  "緑の太線はジェット気流と高度(FL)。",
+  "青い破線は0℃の高度(100ft単位)。50なら5,000ft。"
+ ],
+ "low": [
+ "【共通】西日本の地上からFL150(約15,000ft)まで。時刻はUTCで、日本時間は+9時間。",
+ "【FT3・6・9】1つの時刻の図。左が雨や雪・雷・乱気流、右が雲・視程・0℃高度。下に空港ごとの雲、0℃高度、高度別の風と気温の表がある。小月の欄はないので、近くの RJFR(北九州)などを見る。",
+ "【時系列図】左・中・右の順に3時間ずつ進む。上の段が雨や雪・雷・乱気流、下の段が雲・視程・0℃高度。同じ場所を左から右へ追い、近づくか離れるかを見る。空港ごとの表と風はない。",
+ "緑は雨、紫は雪。雷の記号は雷。赤い破線は並の乱気流、桃色の波線は時々強い乱気流。数字は乱気流の上端と下端(100ft単位)。",
+ "波形の線で囲んだ所は雲。分数の上が雲頂、下が雲底(100ft単位、海面からの高さ)。XXX は図の上限より高いと考えられる。",
+ "薄い橙は地上視程5km未満、濃い橙は1km未満。",
+ "青い破線は0℃の高度(100ft単位)。50は5,000ft、100は10,000ft。",
+ "数値予報から自動で作られた図で、実際の飛行場予報と違うことがある。"
+],
+ "sigmet": [
+  "飛行に重大な影響がある現象の情報。雷電、強い乱気流、強い着氷、火山灰など。",
+  "左上の日時を確認する。NIL は、その図の時点で発表がないという意味。",
+  "古い時刻のままなら、元のページや公式の手段で確認し直す。"
+ ],
+ "airspace": [
+  "ISSUED が発表時刻、VALID が対象時刻。左右の図で時間の変化を見る。",
+  "丸で囲んだ英字は、下の REMARKS の説明と対応する。",
+  "経路と高度にかかる乱気流、着氷、積乱雲を確認する。"
+ ],
+ "aerodrome": [
+  "1の概況で全体の流れをつかむ。",
+  "2の天気図は、左が実況、右が予想。下の凡例で記号を確認する。",
+  "3の留意点に、主な空港の予報が外れる場合の可能性が書かれる。",
+  "これは解説資料。飛行場ごとの判断は TAF と実況で行う。"
+ ],
+ "fxjp": [
+  "石垣から札幌までの航空路の断面。縦が高度、横が地点。上下の図は6時間後と12時間後。",
+  "太い実線は相当温位、細い実線は気温、太い破線は風の鉛直シアー、細い破線は等風速線。",
+  "波形の線で囲んだ所は湿っている(T-Td が3℃未満)。雲の目安。",
+  "星印は圏界面。線が込み合う所やシアーの大きい所は乱気流に注意。"
+ ],
+ "aupq35": [
+  "上が300hPa(約30,000ft)、下が500hPa(約18,000ft)。",
+  "実線は等高度線。間隔が狭いほど風が強い。",
+  "300hPaの破線は等風速線。強い帯がジェット気流。",
+  "等高度線が南へ張り出す所は気圧の谷。谷の東側は天気が崩れやすい。"
+ ],
+ "aupq78": [
+  "上が700hPa(約10,000ft)、下が850hPa(約5,000ft)。",
+  "実線は等高度線、破線は等温線。",
+  "点を打った所は湿っている(T-Td が3℃未満)。雲の目安。",
+  "湿っていて0℃より低い所は着氷に注意。",
+  "等温線が込み合う所は前線の目安。"
+ ],
+ "axfe578": [
+  "上は500hPaの高度と渦度。縦線の所は渦度が正で、低気圧や谷に対応しやすい。",
+  "下は850hPaの気温と風、700hPaの鉛直流。",
+  "縦線の所(鉛直流がマイナス)は上昇流。雲や降水が出やすい。",
+  "暖気が上昇し寒気が下降していると、低気圧は発達しやすい。"
+ ],
+ "auxn50": [
+  "北半球の500hPa。日本付近だけでなく上流(西側)の谷を見る。",
+  "等高度線の大きな波打ちで、数日先の流れの目安をつかむ。",
+  "低温の中心は寒気。南下してくるかを見る。"
+ ],
+ "fxfe502": [
+  "左右または上下の T の値が予想時間(12・24時間後)。",
+  "500hPaの渦度の図は、谷と渦の動きを見る。",
+  "地上の図は、気圧配置、風、点線の降水域(前12時間の量)を見る。"
+ ],
+ "fxfe5782": [
+  "500hPaの気温で寒気を見る。",
+  "700hPaの縦線の所は湿っている(T-Td が3℃未満)。中層の雲の目安。",
+  "850hPaの気温と風で、暖気や寒気の流れ込みを見る。",
+  "700hPaの上昇流と湿りが重なる所は雲が発達しやすい。"
+ ],
+ "fxjp854": [
+  "850hPa(約5,000ft)の相当温位と風の予想(12〜48時間後)。",
+  "相当温位が高いほど、暖かく湿った空気。",
+  "高い値が帯状に流れ込む所は、雷雲や強い雨に注意。",
+  "等値線が込み合う所は前線の目安。"
+ ]
+};
+for(const [key,lines] of Object.entries(HELP)){
+  const d=document.createElement("details"); d.className="help";
+  const s=document.createElement("summary"); s.textContent="見方";
+  const ul=document.createElement("ul");
+  for(const t of lines){ const li=document.createElement("li"); li.textContent=t; ul.append(li); }
+  const n=document.createElement("p"); n.className="sub"; n.textContent="一般的な読み方のまとめです。図の中の凡例を優先してください。";
+  d.append(s,ul,n);
+  document.querySelector('[data-fig="'+key+'"] figcaption').after(d);
+}
+const FIGS={
+  sat:()=>{   // ファイル名は時刻(UTC)だけで毎日上書きされるので、更新時刻で選ぶ
+    const now=Math.floor(Date.now()/600000)*600000;
+    return newest([0,1,2,3,4,5].map(i=>{ const d=new Date(now-i*600000);
+      return "mscweb/data/himawari/img/jpn/jpn_b13_"+String(d.getUTCHours()).padStart(2,"0")+String(d.getUTCMinutes()).padStart(2,"0")+".jpg"; }));
+  },
+  maiji:async()=>{
+    const list=await (await fetch(BASE+"airinfo/data/conf/list_maiji.js",{cache:"no-cache"})).text();
+    const at=list.match(/ImageInfo\("(\d{14})"/)[1];
+    return head("airinfo/data/pict/maiji/WANLF1"+fl.value+"_RJTD_"+at+".PNG");
+  },
+  fbjp:()=>head("airinfo/data/pict/fbjp/fbjp.png"),
+  low:()=>head("airinfo/data/pict/low-level_sigwx/fbos"+ft.value+".png"),
+  sigmet:()=>head("airinfo/data/pict/sigmet/QGMA98.png"),
+  airspace:()=>head("airinfo/data/pict/ajpn_cmnt/qyya82.png"),
+  aerodrome:()=>head("airinfo/data/pict/ajpn_cmnt/qyya86-0.png"),
+  fxjp:()=>newest(["00","03","06","09","12","15","18","21"].map(t=>"airinfo/data/pict/nwp/fxjp106_"+t+".png")),
+  asas:async()=>pdfImage(await head("fcd/yoho/data/wxchart/quick/ASAS_COLOR.pdf"))
+};
+async function show(key){
+  const f=document.querySelector('[data-fig="'+key+'"]'), img=f.querySelector("img"), note=f.querySelector("figcaption .sub");
+  note.textContent="読み込み中…"; note.classList.remove("old"); img.hidden=true;
+  try{
+    const info=await FIGS[key]();
+    img.src=info.src||full(info.path)+"?v="+info.time;
+    await img.decode(); img.hidden=false;
+    const hours=Math.floor((Date.now()-info.time)/3600000);
+    note.textContent=(info.label||"")+(info.time?"ファイル更新: "+jst(info.time)+(hours>=12?"(約"+hours+"時間前。最新かどうか元のページで確認)":""):"更新時刻は不明です");
+    note.classList.toggle("old",!info.time||hours>=12);
+  }catch(e){
+    note.textContent="図を表示できませんでした。見出しのリンクから開いてください。"; note.classList.add("old");
+  }
+}
+const ft=document.getElementById("ft");
+if(state.ft) ft.value=state.ft;
+ft.onchange=()=>{ state.ft=ft.value; save(); loading=show("low"); };
+const fl=document.getElementById("fl");
+for(let n=45;n>=5;n-=2){ const v=String(n).padStart(2,"0"); fl.add(new Option("FL"+v+"0",v)); }
+if(state.fl) fl.value=state.fl;
+fl.onchange=()=>{ state.fl=fl.value; save(); loading=show("maiji"); };
+let loading;
+for(const k of UPPER) FIGS[k]=upperChart(k);
+// 高層天気図は重いので、グループを開いたとき(と印刷のとき)に読み込む
+let upperLoading=null;
+const loadUpper=()=>upperLoading||(upperLoading=Promise.all(UPPER.map(show)));
+const loadAll=()=>{
+  upperLoading=null;
+  const rest=Promise.all(Object.keys(FIGS).filter(k=>!UPPER.includes(k)).map(show));
+  return loading=group("upper").open?Promise.all([rest,loadUpper()]):rest;
+};
+group("upper").addEventListener("toggle",()=>{ if(group("upper").open) loadUpper(); });
+document.getElementById("reload").onclick=loadAll;
+loadAll();
+// 日付が変わったら計算し直す
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden) render(); });
+</script>
+</body>
+</html>
