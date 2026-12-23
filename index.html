@@ -33,11 +33,18 @@ dd{margin:0;font-size:1.25rem;font-variant-numeric:tabular-nums}
 textarea{width:100%;min-height:9em;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:8px}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .bar label{margin:0}
+#ap{max-width:100%;min-width:0}
 #bulk{margin-left:auto}
 #bulk[aria-pressed=true]{background:var(--accent);color:var(--bg)}
-#jump{display:flex;gap:6px;overflow-x:auto;width:100%}
-#jump[hidden]{display:none}
-@media (max-width:480px){.bar{gap:6px}.bar select{min-width:0;padding:4px 6px}.bar button{padding:4px 8px;font-size:.9rem}}
+#jump,#favs{display:flex;gap:6px;overflow-x:auto;width:100%}
+#jump[hidden],#favs[hidden]{display:none}
+#favs button{white-space:nowrap;font-size:.85rem;min-height:36px;padding:2px 12px}
+#favs button[aria-pressed=true]{background:var(--accent);color:var(--bg)}
+#favlist fieldset{border:0;padding:0;margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));column-gap:8px}
+#favlist legend{font-weight:600}
+#favlist label{display:flex;gap:8px;align-items:center;font-weight:400;min-height:36px;margin:0}
+#favfind{width:100%;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:4px 10px}
+@media (max-width:480px){.bar{gap:6px}.bar select{min-width:0;padding:4px 6px}.bar #ap{flex:1 1 0;width:0;min-width:6em}.bar button{padding:4px 8px;font-size:.9rem}}
 #jump button{white-space:nowrap;font-size:.85rem;min-height:36px;padding:2px 10px}
 #groups>details{scroll-margin-top:125px}
 .printonly{display:none}
@@ -87,6 +94,7 @@ figure .pic{display:block}
   <label for="ap">空港</label><select id="ap"></select>
   <button id="bulk" type="button" aria-pressed="false">一括閲覧</button>
   <button id="print" type="button">印刷する</button>
+  <nav id="favs" aria-label="よく使う空港" hidden></nav>
   <nav id="jump" hidden></nav>
 </div>
 <h1>気象資料まとめ</h1>
@@ -95,6 +103,12 @@ figure .pic{display:block}
 <p class="sub">図の出典: <a target="_blank" rel="noopener" href="https://www.jma.go.jp/">気象庁ホームページ</a>(PDFは画像に変換して表示)。図の中の対象時刻も必ず確認してください。</p>
 <p class="noprint"><button id="reload" type="button">図を最新にする</button> <span class="sub" id="checked">開いている間は10分ごとに自動で確認します。</span></p>
 <p class="sub printonly" id="hiddennote"></p>
+<details class="noprint" id="favpick">
+  <summary>よく使う空港を選ぶ <span class="sub" id="favcount"></span></summary>
+  <p class="sub">チェックした空港は、上のボタンと選択欄の先頭に出ます。この端末に保存されます。</p>
+  <input type="search" id="favfind" placeholder="名前やコードで絞り込む" aria-label="空港の絞り込み">
+  <div id="favlist"></div>
+</details>
 <details class="noprint" id="pick">
   <summary>表示する図を選ぶ <span class="sub" id="hiddencount"></span></summary>
   <p class="sub">チェックを外した図は、この端末では表示も印刷もされません。</p>
@@ -194,6 +208,7 @@ figure .pic{display:block}
   <summary>更新の履歴</summary>
   <p class="sub">2026年12月23日</p>
   <ul>
+    <li>空港を全国に広げ、よく使う空港を選べるようにしました。</li>
     <li>表示する図を選べるようにしました。図は10分ごとに自動で確認し、古い図は枠で目立たせます。並び順は、項目が増えても残ります。</li>
     <li>衛星画像の可視と水蒸気を追加しました。</li>
     <li>一括閲覧、24・48時間予想天気図、METAR・TAFと参考リンク、次のAIRAC日を追加しました。</li>
@@ -204,22 +219,144 @@ figure .pic{display:block}
 </main>
 
 <script id="calc">
-// 空港の位置(度)。出典: 各空港の Wikipedia 記事(2026-12-23 参照)
+// 空港の位置(度)。出典: 各空港の Wikipedia 記事と Wikidata(2026-12-23 参照)
+// [コード, 名前, 緯度, 経度, 地域, 天気の通報(2=METARとTAF, 1=METARのみ, 0=なし)]
+// 通報の有無は aviationweather.gov を 2026-12-23 に確認した結果
 const AIRPORTS = [
-  ["RJOZ","小月",34.0453,131.0522],
-  ["RJCC","新千歳",42.7753,141.6925],
-  ["RJSS","仙台",38.1397,140.9169],
-  ["RJAA","成田",35.7653,140.3856],
-  ["RJTT","羽田",35.5533,139.7811],
-  ["RJGG","中部",34.8583,136.8053],
-  ["RJOO","伊丹",34.7844,135.4392],
-  ["RJBB","関西",34.4306,135.2303],
-  ["RJOA","広島",34.4361,132.9194],
-  ["RJDC","山口宇部",33.9300,131.2786],
-  ["RJFR","北九州",33.8456,131.0350],
-  ["RJFF","福岡",33.5844,130.4517],
-  ["RJFK","鹿児島",31.8033,130.7169],
-  ["ROAH","那覇",26.1958,127.6458]
+  ["RJCW","稚内",45.4044,141.8022,"北海道",1],
+  ["RJCR","礼文",45.455,141.0392,"北海道",0],
+  ["RJER","利尻",45.2419,141.1875,"北海道",0],
+  ["RJEB","紋別",44.3042,143.4042,"北海道",1],
+  ["RJCM","女満別",43.8806,144.1642,"北海道",2],
+  ["RJCN","中標津",43.5775,144.96,"北海道",1],
+  ["RJCS","計根別",43.4247,144.7414,"北海道",0],
+  ["RJCK","釧路",43.0408,144.1931,"北海道",2],
+  ["RJCB","帯広",42.7333,143.2172,"北海道",2],
+  ["RJCT","帯広(十勝・駐屯地)",42.8903,143.1583,"北海道",0],
+  ["RJEC","旭川",43.6708,142.4475,"北海道",2],
+  ["RJCA","旭川駐屯地",43.7947,142.3658,"北海道",0],
+  ["RJCO","札幌(丘珠)",43.1175,141.3814,"北海道",1],
+  ["RJCC","新千歳",42.7753,141.6925,"北海道",2],
+  ["RJCJ","千歳基地",42.7944,141.6664,"北海道",0],
+  ["RJCY","八雲",42.2456,140.2669,"北海道",0],
+  ["RJ04","鹿部",42.0447,140.7931,"北海道",0],
+  ["RJCH","函館",41.77,140.8219,"北海道",2],
+  ["RJEO","奥尻",42.0717,139.4328,"北海道",0],
+  ["RJSA","青森",40.7333,140.6886,"東北",2],
+  ["RJSM","三沢",40.7053,141.3719,"東北",1],
+  ["RJSH","八戸",40.5519,141.4672,"東北",0],
+  ["RJSO","大湊",41.2328,141.1322,"東北",0],
+  ["RJSR","大館能代",40.1919,140.3717,"東北",1],
+  ["RJSK","秋田",39.6156,140.2186,"東北",2],
+  ["RJSI","花巻",39.4286,141.1353,"東北",2],
+  ["RJSS","仙台",38.1397,140.9169,"東北",2],
+  ["RJSU","霞目",38.2356,140.9231,"東北",0],
+  ["RJST","松島基地",38.4031,141.2119,"東北",0],
+  ["RJSC","山形",38.4119,140.3711,"東北",1],
+  ["RJSY","庄内",38.8122,139.7872,"東北",1],
+  ["RJSF","福島",37.2275,140.4281,"東北",2],
+  ["RJAH","茨城(百里)",36.1817,140.4147,"関東・伊豆諸島",2],
+  ["RJAK","霞ヶ浦",36.0344,140.1931,"関東・伊豆諸島",0],
+  ["RJTU","北宇都宮",36.5147,139.8706,"関東・伊豆諸島",0],
+  ["RJTS","相馬原",36.4347,138.9531,"関東・伊豆諸島",0],
+  ["RJTJ","入間",35.8419,139.4106,"関東・伊豆諸島",0],
+  ["RJTY","横田",35.7486,139.3486,"関東・伊豆諸島",2],
+  ["RJTC","立川",35.7108,139.4031,"関東・伊豆諸島",0],
+  ["RJTF","調布",35.6717,139.5281,"関東・伊豆諸島",1],
+  ["RJTT","羽田",35.5533,139.7811,"関東・伊豆諸島",2],
+  ["RJAA","成田",35.7653,140.3856,"関東・伊豆諸島",2],
+  ["RJTL","下総",35.7989,140.0122,"関東・伊豆諸島",0],
+  ["RJTK","木更津",35.3983,139.9099,"関東・伊豆諸島",0],
+  ["RJTE","館山",34.9875,139.8319,"関東・伊豆諸島",0],
+  ["RJTA","厚木",35.4547,139.45,"関東・伊豆諸島",0],
+  ["RJTO","大島",34.7819,139.3603,"関東・伊豆諸島",1],
+  ["RJAN","新島",34.3694,139.2686,"関東・伊豆諸島",0],
+  ["RJAZ","神津島",34.1894,139.1336,"関東・伊豆諸島",0],
+  ["RJTQ","三宅島",34.0736,139.5603,"関東・伊豆諸島",0],
+  ["RJTH","八丈島",33.115,139.7858,"関東・伊豆諸島",0],
+  ["RJAW","硫黄島",24.7867,141.3242,"関東・伊豆諸島",0],
+  ["RJAM","南鳥島",24.2897,153.9792,"関東・伊豆諸島",0],
+  ["RJSN","新潟",37.9558,139.1117,"中部",2],
+  ["RJSD","佐渡",38.0611,138.4142,"中部",0],
+  ["RJNT","富山",36.6483,137.1875,"中部",2],
+  ["RJNW","能登",37.2933,136.9622,"中部",1],
+  ["RJNK","小松",36.3939,136.4075,"中部",2],
+  ["RJNF","福井",36.1428,136.2239,"中部",0],
+  ["RJAF","松本",36.1667,137.9228,"中部",1],
+  ["RJNS","静岡",34.7961,138.1894,"中部",2],
+  ["RJNY","静浜",34.8128,138.2981,"中部",0],
+  ["RJNH","浜松",34.7503,137.7031,"中部",0],
+  ["RJGG","中部",34.8583,136.8053,"中部",2],
+  ["RJNA","名古屋(小牧)",35.255,136.9244,"中部",0],
+  ["RJNG","岐阜",35.3939,136.8694,"中部",0],
+  ["RJOE","明野",34.5339,136.6722,"近畿",0],
+  ["RJBB","関西",34.4306,135.2303,"近畿",2],
+  ["RJOO","伊丹",34.7844,135.4392,"近畿",2],
+  ["RJOY","八尾",34.5961,135.6028,"近畿",1],
+  ["RJBE","神戸",34.6328,135.2239,"近畿",1],
+  ["RJBT","但馬",35.5128,134.7869,"近畿",1],
+  ["RJBD","南紀白浜",33.6622,135.3644,"近畿",1],
+  ["RJOR","鳥取",35.53,134.1625,"中国・四国",1],
+  ["RJOH","米子(美保)",35.4933,133.2392,"中国・四国",2],
+  ["RJOC","出雲",35.4136,132.89,"中国・四国",2],
+  ["RJOW","石見",34.6764,131.7903,"中国・四国",1],
+  ["RJNO","隠岐",36.1783,133.3233,"中国・四国",0],
+  ["RJOB","岡山",34.7569,133.8553,"中国・四国",2],
+  ["RJBK","岡南",34.5914,133.9333,"中国・四国",0],
+  ["RJOA","広島",34.4361,132.9194,"中国・四国",2],
+  ["RJOI","岩国",34.145,132.2442,"中国・四国",2],
+  ["RJOF","防府北",34.0344,131.5492,"中国・四国",0],
+  ["RJDC","山口宇部",33.93,131.2786,"中国・四国",1],
+  ["RJOZ","小月",34.0453,131.0522,"中国・四国",0],
+  ["RJOT","高松",34.2142,134.0156,"中国・四国",2],
+  ["RJOS","徳島",34.1328,134.6064,"中国・四国",2],
+  ["RJOP","小松島",34.0053,134.6264,"中国・四国",0],
+  ["RJOM","松山",33.8272,132.6997,"中国・四国",2],
+  ["RJOK","高知",33.5461,133.6694,"中国・四国",2],
+  ["RJFR","北九州",33.8456,131.035,"九州",2],
+  ["RJFF","福岡",33.5844,130.4517,"九州",2],
+  ["RJFA","芦屋",33.8831,130.6531,"九州",0],
+  ["RJFZ","築城",33.685,131.0403,"九州",0],
+  ["RJFS","佐賀",33.1497,130.3022,"九州",2],
+  ["RJDM","目達原",33.3253,130.4136,"九州",0],
+  ["RJFU","長崎",32.9169,129.9136,"九州",2],
+  ["RJDU","大村",32.9299,129.9325,"九州",0],
+  ["RJDB","壱岐",33.7492,129.7858,"九州",1],
+  ["RJDT","対馬",34.285,129.3306,"九州",1],
+  ["RJDO","小値賀",33.1908,129.0903,"九州",0],
+  ["RJDK","上五島",33.0136,129.1925,"九州",0],
+  ["RJFE","福江",32.6664,128.8328,"九州",1],
+  ["RJFT","熊本",32.8372,130.8553,"九州",2],
+  ["RJDA","天草",32.4822,130.1589,"九州",0],
+  ["RJFO","大分",33.4794,131.7372,"九州",2],
+  ["ROIT","大分県央",33.0261,131.5056,"九州",0],
+  ["RJFM","宮崎",31.8772,131.4486,"九州",2],
+  ["RJFN","新田原",32.0836,131.4514,"九州",0],
+  ["RJFK","鹿児島",31.8033,130.7169,"九州",2],
+  ["RJFY","鹿屋",31.3675,130.8453,"九州",0],
+  ["RJFG","種子島",30.605,130.9917,"九州",1],
+  ["RJFC","屋久島",30.3856,130.6592,"九州",0],
+  ["RJKA","奄美",28.4308,129.7125,"南西諸島・小笠原",1],
+  ["RJKI","喜界",28.3214,129.9281,"南西諸島・小笠原",1],
+  ["RJKN","徳之島",27.8364,128.8814,"南西諸島・小笠原",0],
+  ["RJKB","沖永良部",27.4317,128.7056,"南西諸島・小笠原",1],
+  ["RORY","与論",27.0439,128.4017,"南西諸島・小笠原",1],
+  ["RORE","伊江島",26.7225,127.7869,"南西諸島・小笠原",0],
+  ["RODN","嘉手納",26.3517,127.7694,"南西諸島・小笠原",2],
+  ["ROTM","普天間",26.2708,127.7481,"南西諸島・小笠原",2],
+  ["ROAH","那覇",26.1958,127.6458,"南西諸島・小笠原",2],
+  ["ROKR","慶良間",26.1683,127.2933,"南西諸島・小笠原",0],
+  ["RORA","粟国",26.5928,127.2403,"南西諸島・小笠原",0],
+  ["ROKJ","久米島",26.3636,126.7139,"南西諸島・小笠原",0],
+  ["ROMD","南大東",25.8467,131.2636,"南西諸島・小笠原",1],
+  ["RORK","北大東",25.9447,131.3269,"南西諸島・小笠原",1],
+  ["ROMY","宮古",24.7828,125.295,"南西諸島・小笠原",1],
+  ["RORS","下地島",24.8267,125.1447,"南西諸島・小笠原",2],
+  ["RORT","多良間",24.6539,124.6753,"南西諸島・小笠原",1],
+  ["ROIG","石垣",24.3964,124.245,"南西諸島・小笠原",2],
+  ["ROYN","与那国",24.4675,122.9797,"南西諸島・小笠原",1],
+  ["RORH","波照間",24.0583,123.8039,"南西諸島・小笠原",0],
+  ["RJCI","父島(洲崎)",27.0701,142.1967,"南西諸島・小笠原",0]
 ];
 const R = Math.PI/180, sin = x=>Math.sin(x*R), cos = x=>Math.cos(x*R);
 const norm = x => ((x%360)+360)%360;
@@ -299,20 +436,45 @@ try{ state=JSON.parse(localStorage.getItem(KEY))||{}; }catch(e){}
 const save=()=>{ try{ localStorage.setItem(KEY,JSON.stringify(state)); }catch(e){} };
 const group=id=>box.querySelector('[data-id="'+id+'"]');
 
-for(const [code,name] of AIRPORTS) sel.add(new Option(name+" "+code, code));
-if(AIRPORTS.some(a=>a[0]===state.ap)) sel.value=state.ap;
+const airport=code=>AIRPORTS.find(a=>a[0]===code);
+const favs=()=>(state.fav||[]).filter(airport);
+const REGIONS=[...new Set(AIRPORTS.map(a=>a[4]))];
+// 選択欄は、よく使う空港を上に出し、その下に地域ごとに並べる
+function fillAirports(now){
+  sel.innerHTML="";
+  const add=(label,list)=>{ if(!list.length) return; const g=document.createElement("optgroup"); g.label=label;
+    for(const a of list) g.append(new Option(a[1]+" "+a[0],a[0])); sel.append(g); };
+  add("よく使う空港",favs().map(airport));
+  for(const r of REGIONS) add(r,AIRPORTS.filter(a=>a[4]===r&&!favs().includes(a[0])));
+  sel.value=airport(now)?now:"RJOZ";
+}
+fillAirports(state.ap);
+function favButtons(){
+  const nav=document.getElementById("favs"); nav.innerHTML=""; nav.hidden=!favs().length;
+  for(const c of favs()){
+    const b=document.createElement("button"); b.type="button"; b.textContent=airport(c)[1]; b.setAttribute("aria-pressed",c===sel.value);
+    b.onclick=()=>{ sel.value=c; sel.dispatchEvent(new Event("change")); };
+    nav.append(b);
+  }
+}
+const km=(a,b)=>{ const R=Math.PI/180, x=(b[3]-a[3])*R*Math.cos((a[2]+b[2])/2*R), y=(b[2]-a[2])*R; return Math.round(6371*Math.hypot(x,y)); };
+// 通報がない空港は、近くの空港を代わりにする(小月は北九州)
+const nearest=(a,need)=>a[0]==="RJOZ"?airport("RJFR"):AIRPORTS.filter(b=>b[5]>=need).sort((p,q)=>km(a,p)-km(a,q))[0];
 
 function render(){
   const [,name,lat,lon]=AIRPORTS.find(a=>a[0]===sel.value);
   const j=new Date(Date.now()+9*3600000), y=j.getUTCFullYear(), m=j.getUTCMonth()+1, d=j.getUTCDate();
   const a=almanac(y,m,d,lat,lon);
   document.getElementById("apname").textContent="("+name+")";
-  // 小月は METAR・TAF がないので、北九州を代わりにする
-  const code=sel.value==="RJOZ"?"RJFR":sel.value;
+  const here=airport(sel.value), from=here[5]?here:nearest(here,2);
   const link=document.getElementById("metar");
-  link.href="https://aviationweather.gov/data/metar/?ids="+code+"&taf=true";
-  link.textContent=(code===sel.value?name:"北九州")+" "+code+" のMETAR・TAFを開く";
-  document.getElementById("metarnote").textContent=code===sel.value?"":"小月はMETAR・TAFの情報がないため、北九州を表示します。";
+  link.href="https://aviationweather.gov/data/metar/?ids="+from[0]+"&taf=true";
+  link.textContent=from[1]+" "+from[0]+" のMETAR・TAFを開く";
+  let msg="";
+  if(from!==here) msg=name+"はMETAR・TAFの情報がないため、約"+km(here,from)+"km離れた"+from[1]+"を表示します。"+(km(here,from)>300?"遠いので、この空港の天気の参考にはなりません。":"");
+  else if(here[5]===1){ const t=nearest(here,2); msg=name+"はTAFがありません。TAFは約"+km(here,t)+"km離れた"+t[1]+"("+t[0]+")などを確認してください。"; }
+  document.getElementById("metarnote").textContent=msg;
+  for(const b of document.getElementById("favs").children) b.setAttribute("aria-pressed",b.textContent===name);
   // AIRAC は28日ごと。基準: 2026年11月26日
   const base=Date.UTC(2026,10,26), today=Date.UTC(y,m-1,d);
   const next=new Date(base+(Math.floor((today-base)/2419200000)+1)*2419200000);
@@ -356,6 +518,33 @@ for(const g of box.children) g.addEventListener("toggle",()=>{
   if(before||bulk) return;
   state.open={}; for(const e of box.children) state.open[e.dataset.id]=e.open; save();
 });
+// よく使う空港の選択
+const favlist=document.getElementById("favlist");
+function showFavs(){
+  for(const c of favlist.querySelectorAll("input")) c.checked=favs().includes(c.value);
+  document.getElementById("favcount").textContent=favs().length?favs().length+"か所":"";
+  fillAirports(sel.value); favButtons();
+}
+for(const r of REGIONS){
+  const set=document.createElement("fieldset"), head=document.createElement("legend"); head.textContent=r; set.append(head);
+  for(const a of AIRPORTS.filter(a=>a[4]===r)){
+    const c=document.createElement("input"), l=document.createElement("label"); c.type="checkbox"; c.value=a[0];
+    l.dataset.find=(a[1]+a[0]).toLowerCase();
+    c.onchange=()=>{ state.fav=c.checked?[...favs(),c.value]:favs().filter(x=>x!==c.value); save(); showFavs(); };
+    l.append(c,a[1]); set.append(l);
+  }
+  favlist.append(set);
+}
+document.getElementById("favfind").oninput=e=>{
+  const q=e.target.value.trim().toLowerCase();
+  for(const set of favlist.children){
+    let any=false;
+    for(const l of set.querySelectorAll("label")){ l.hidden=!l.dataset.find.includes(q); l.style.display=l.hidden?"none":""; any=any||!l.hidden; }
+    set.style.display=any?"":"none";
+  }
+};
+showFavs();
+
 // 図ごとの表示・非表示
 const figs=[...box.querySelectorAll("figure[data-fig]")], picklist=document.getElementById("picklist");
 function showPicked(){
@@ -670,7 +859,8 @@ function turn(){
   const g=+gap.value;
   LAYERS.forEach((l,i)=>{ l.el.style.transform="translateZ("+(i-1.5)*g+"px)"; });
   const [,,lat,lon]=AIRPORTS.find(a=>a[0]===sel.value), [u,v]=project(lat,lon);
-  for(const l of LAYERS){ l.dot.style.left=u*100+"%"; l.dot.style.top=v*100+"%"; }
+  const out=u<0||u>1||v<0||v>1; pole.hidden=out;
+  for(const l of LAYERS){ l.dot.hidden=out; l.dot.style.left=u*100+"%"; l.dot.style.top=v*100+"%"; }
   pole.style.left=u*100+"%"; pole.style.top="calc("+v*100+"% - "+3*g+"px)"; pole.style.height=3*g+"px";
   pole.style.transform="translateZ("+(-1.5*g)+"px) rotateX(-90deg)";
 }
