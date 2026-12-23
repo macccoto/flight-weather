@@ -57,6 +57,11 @@ figure.stale{border:3px solid #d9480f;border-radius:10px;padding:8px}
 .wx{margin:10px 0;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
 .wx pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:1rem}
 .wx p{margin:0}
+#wxpick label{display:block}
+#wxadd{max-width:100%;min-height:40px;margin-right:6px}
+.wxap+.wxap{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}
+.wxhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.wxhead button{margin-left:auto}
 #wxstat.old{color:#b3261e;font-weight:600}
 .wx.stale{border:3px solid #d9480f}
 .wx.stale p{background:#d9480f;color:#fff;border-radius:6px;padding:4px 8px}
@@ -138,8 +143,12 @@ figure .pic{display:block}
   <summary>METAR・TAF</summary>
   <p class="sub" id="metarnote"></p>
   <p class="sub" id="wxstat">読み込み中…</p>
-  <div class="wx" id="wxmetar" hidden><b></b><pre></pre><p class="sub"></p></div>
-  <div class="wx" id="wxtaf" hidden><b></b><pre></pre><p class="sub"></p></div>
+  <div class="noprint" id="wxpick">
+    <label for="wxadd">空港を追加して並べる(出発・到着・代替など)</label>
+    <select id="wxadd"></select>
+    <button type="button" id="wxclear" hidden>追加した空港をすべて外す</button>
+  </div>
+  <div id="wxlist"></div>
   <p class="sub">出典: aviationweather.gov(米国海洋大気庁)。自動で取得した電文で、最新でない場合があります。運航の判断は公式の情報で確認してください。</p>
   <ul><li><a id="metar" target="_blank" rel="noopener" href="https://aviationweather.gov/data/metar/">METAR・TAFを開く</a></li></ul>
   <p class="sub">Aviation Weather Center(米国)のページが開きます。TAFは、開いた先で「TAFs」をオンにしてください。</p>
@@ -218,6 +227,7 @@ figure .pic{display:block}
   <summary>更新の履歴</summary>
   <p class="sub">2026年12月23日</p>
   <ul>
+    <li>METAR・TAFを複数の空港で並べて表示できるようにしました。</li>
     <li>METAR・TAFの電文をページ内に表示するようにしました。</li>
     <li>空港を全国に広げ、よく使う空港を選べるようにしました。</li>
     <li>表示する図を選べるようにしました。図は10分ごとに自動で確認し、古い図は枠で目立たせます。並び順は、項目が増えても残ります。</li>
@@ -484,26 +494,70 @@ async function loadWx(){
 const wxTime=sec=>{ const d=new Date(sec*1000+9*3600000), p=n=>String(n).padStart(2,"0");
   return (d.getUTCMonth()+1)+"/"+d.getUTCDate()+" "+p(d.getUTCHours())+":"+p(d.getUTCMinutes())+" 日本時間"; };
 const wxAge=sec=>{ const m=Math.max(0,Math.round((Date.now()/1000-sec)/60)); return m<60?m+"分前":"約"+Math.floor(m/60)+"時間前"; };
+// 追加した空港がなければ、上で選んだ空港を出す
+const ROLES=["出発","到着","代替","経由"];
+const wxList=()=>(state.wx||[]).filter(x=>airport(x.c));
+function setWx(list){ state.wx=list; save(); render(); }
+function wxAirportOptions(){
+  const add=document.getElementById("wxadd");
+  add.innerHTML=""; add.add(new Option("空港を選んで追加",""));
+  for(const g of sel.children){ const copy=g.cloneNode(true); for(const o of copy.children){ o.selected=false; o.defaultSelected=false; } add.append(copy); }
+  add.value="";
+}
+function wxBlock(here,kind,label,limit){
+  const has=a=>wx&&wx[kind][a[0]];
+  let from=has(here)?here:null;
+  if(!from&&wx) from=here[0]==="RJOZ"&&has(airport("RJFR"))?airport("RJFR")
+    :AIRPORTS.filter(has).sort((p,q)=>km(here,p)-km(here,q))[0];
+  if(!from) return null;
+  const item=wx[kind][from[0]], old=Date.now()/1000-item.t>limit*60, far=km(here,from);
+  const box=document.createElement("div"); box.className="wx"+(old?" stale":"");
+  const title=document.createElement("b"), text=document.createElement("pre"), time=document.createElement("p"); time.className="sub";
+  title.textContent=label+" "+from[1]+" "+from[0]+(from===here?"":"("+here[1]+"から約"+far+"km"+(far>300?"。遠いので参考になりません":"")+")");
+  text.textContent=item.raw.replace(/ (BECMG|TEMPO|FM\d{6})/g,"\n  $1");
+  time.textContent=(kind==="metar"?"観測: ":"発表: ")+wxTime(item.t)+"("+wxAge(item.t)+(old?"。古いので公式の情報を確認":"")+")";
+  box.append(title,text,time);
+  return box;
+}
 function showWx(){
-  const stat=document.getElementById("wxstat"), here=airport(sel.value);
-  for(const [kind,label,limit] of [["metar","METAR",90],["taf","TAF",720]]){
-    const box=document.getElementById("wx"+kind), has=a=>wx&&wx[kind][a[0]];
-    let from=has(here)?here:null;
-    if(!from&&wx) from=here[0]==="RJOZ"&&has(airport("RJFR"))?airport("RJFR")
-      :AIRPORTS.filter(has).sort((p,q)=>km(here,p)-km(here,q))[0];
-    box.hidden=!from;
-    if(!from) continue;
-    const item=wx[kind][from[0]], old=Date.now()/1000-item.t>limit*60;
-    box.querySelector("b").textContent=label+" "+from[1]+" "+from[0]+(from===here?"":"(約"+km(here,from)+"km離れた空港)");
-    box.querySelector("pre").textContent=item.raw.replace(/ (BECMG|TEMPO|FM\d{6})/g,"\n  $1");
-    box.querySelector("p").textContent=(kind==="metar"?"観測: ":"発表: ")+wxTime(item.t)+"("+wxAge(item.t)+(old?"。古いので公式の情報を確認":"")+")";
-    box.classList.toggle("stale",old);
-  }
+  const stat=document.getElementById("wxstat"), list=wxList();
+  const rows=list.length?list:[{c:sel.value}];
+  const frag=document.createDocumentFragment();
+  rows.forEach((row,i)=>{
+    const here=airport(row.c), sec=document.createElement("section"); sec.className="wxap";
+    if(list.length){
+      const head=document.createElement("div"); head.className="wxhead";
+      const role=document.createElement("select"); role.setAttribute("aria-label",here[1]+"の役割");
+      for(const r of ROLES) role.add(new Option(r,r));
+      role.value=row.r; role.onchange=()=>setWx(list.map((x,j)=>j===i?{c:x.c,r:role.value}:x));
+      const name=document.createElement("strong"); name.textContent=here[1]+" "+here[0];
+      const out=document.createElement("button"); out.type="button"; out.className="noprint"; out.textContent="外す";
+      out.setAttribute("aria-label",here[1]+"を外す"); out.onclick=()=>setWx(list.filter((x,j)=>j!==i));
+      const tag=document.createElement("span"); tag.className="printonly"; tag.textContent=row.r;
+      role.className="noprint"; head.append(role,tag,name,out); sec.append(head);
+    }
+    for(const [kind,label,limit] of [["metar","METAR",90],["taf","TAF",720]]){ const b=wxBlock(here,kind,label,limit); if(b) sec.append(b); }
+    frag.append(sec);
+  });
+  document.getElementById("wxlist").replaceChildren(frag);
+  document.getElementById("wxclear").hidden=!list.length;
   const late=wx&&Date.now()/1000-wx.fetched>3600;
   stat.textContent=!wx?(wxFailed?"METAR・TAFを取得できませんでした。下のリンクで確認してください。":"読み込み中…")
     :"取得: "+wxTime(wx.fetched)+"("+wxAge(wx.fetched)+")"+(late?" 自動取得が遅れているか、止まっています。":"")+(wxFailed?" 再読み込みに失敗したため、前に取得した内容です。":"");
   stat.classList.toggle("old",!!(late||wxFailed));
+  // 案内とリンクは、表示している空港に合わせる
+  document.getElementById("metarnote").hidden=!!list.length;
+  const near=c=>{ const a=airport(c); return (a[5]?a:nearest(a,2))[0]; };
+  const link=document.getElementById("metar");
+  link.href="https://aviationweather.gov/data/metar/?ids="+[...new Set(rows.map(r=>near(r.c)))].join(",")+"&taf=true";
+  if(list.length) link.textContent="表示中の空港のMETAR・TAFを開く";
 }
+document.getElementById("wxadd").onchange=e=>{
+  const c=e.target.value, list=wxList(); e.target.value="";
+  if(!c||list.some(x=>x.c===c)) return;
+  setWx([...list,{c,r:ROLES[Math.min(list.length,2)]}]);
+};
+document.getElementById("wxclear").onclick=()=>setWx([]);
 
 function render(){
   const [,name,lat,lon]=AIRPORTS.find(a=>a[0]===sel.value);
@@ -568,7 +622,7 @@ const favlist=document.getElementById("favlist");
 function showFavs(){
   for(const c of favlist.querySelectorAll("input")) c.checked=favs().includes(c.value);
   document.getElementById("favcount").textContent=favs().length?favs().length+"か所":"";
-  fillAirports(sel.value); favButtons();
+  fillAirports(sel.value); favButtons(); wxAirportOptions();
 }
 for(const r of REGIONS){
   const set=document.createElement("fieldset"), head=document.createElement("legend"); head.textContent=r; set.append(head);
@@ -982,7 +1036,7 @@ async function refresh(){
 }
 document.getElementById("reload").onclick=refresh;
 refresh();
-setInterval(showWx,60000);
+setInterval(()=>{ if(!document.activeElement?.closest("#wxlist select")) showWx(); },60000);
 const due=()=>!document.hidden&&Date.now()-lastCheck>=600000;
 setInterval(()=>{ if(due()) refresh(); },60000);
 if(state.bulk) setBulk(true);
