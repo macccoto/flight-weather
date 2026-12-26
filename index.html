@@ -62,7 +62,11 @@ figure.stale{border:3px solid #d9480f;border-radius:10px;padding:8px}
 .wxap+.wxap{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}
 .wxhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .wxhead button{margin-left:auto}
-#wxstat.old{color:#b3261e;font-weight:600}
+#wxstat.old,#ntstat.old{color:#b3261e;font-weight:600}
+.nt{margin:8px 0}
+.ntitem{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0}
+.ntitem pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 0}
+.ntitem p{margin:0}
 .wx.stale{border:3px solid #d9480f}
 .wx.stale p{background:#d9480f;color:#fff;border-radius:6px;padding:4px 8px}
 figure.stale figcaption .sub.old{background:#d9480f;color:#fff;border-radius:6px;padding:4px 8px}
@@ -153,6 +157,13 @@ figure .pic{display:block}
   <ul><li><a id="metar" target="_blank" rel="noopener" href="https://aviationweather.gov/data/metar/">METAR・TAFを開く</a></li></ul>
   <p class="sub">Aviation Weather Center(米国)のページが開きます。TAFは、開いた先で「TAFs」をオンにしてください。</p>
 </details>
+<details data-id="notam" open>
+  <summary>ノータム</summary>
+  <p class="sub" id="ntstat">読み込み中…</p>
+  <p class="sub">METAR・TAFで追加した空港があれば、その空港の分を出します。</p>
+  <div id="ntlist"></div>
+  <p class="sub">出典: 航空局 SWIM デジタルノータムリクエストサービスから自動取得。最新でない場合があります。このページは国の公式ページではありません。空港を指定して取得した分だけで、飛行情報区(RJJJ)全体のノータムは含みません。運航の判断は公式の情報で確認してください。</p>
+</details>
 <details data-id="now" open>
   <summary>今の天気</summary>
   <figure data-fig="asas"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/fcd/yoho/data/wxchart/quick/ASAS_COLOR.pdf">地上解析天気図(PDF)</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/fcd/yoho/data/wxchart/quick/ASAS_COLOR.pdf"><img alt="地上解析天気図(PDF)" referrerpolicy="no-referrer" hidden></a></figure>
@@ -227,6 +238,7 @@ figure .pic{display:block}
   <summary>更新の履歴</summary>
   <p class="sub">2026年12月23日</p>
   <ul>
+    <li>ノータムを空港ごとに表示するようにしました。</li>
     <li>METAR・TAFを複数の空港で並べて表示できるようにしました。</li>
     <li>METAR・TAFの電文をページ内に表示するようにしました。</li>
     <li>空港を全国に広げ、よく使う空港を選べるようにしました。</li>
@@ -450,7 +462,7 @@ function hm(ms){
 
 <script>
 const KEY="wxpage.v1", sel=document.getElementById("ap"), box=document.getElementById("groups");
-const initialOrder=[...box.children].map(e=>e.dataset.id), initialOpen={metar:true,now:true,upper:false,forecast:false,airspace:true,links:false,sky:false};
+const initialOrder=[...box.children].map(e=>e.dataset.id), initialOpen={metar:true,notam:true,now:true,upper:false,forecast:false,airspace:true,links:false,sky:false};
 let bulk=false;
 let state={};
 try{ state=JSON.parse(localStorage.getItem(KEY))||{}; }catch(e){}
@@ -559,6 +571,55 @@ document.getElementById("wxadd").onchange=e=>{
 };
 document.getElementById("wxclear").onclick=()=>setWx([]);
 
+// ノータム。自宅サーバーが data-notam ブランチに置くファイルを読む
+var notam=null, ntFailed=false;
+const NT_URL=["localhost","127.0.0.1"].includes(location.hostname)?"notam.json"
+  :"https://raw.githubusercontent.com/macccoto/flight-weather/data-notam/notam.json";
+async function loadNotam(){
+  try{ const r=await fetch(NT_URL,{cache:"no-cache"}); if(!r.ok) throw r.status; notam=await r.json(); ntFailed=false; }
+  catch(e){ ntFailed=true; }
+  showNotam();
+}
+// ノータムの時刻は UTC の YYMMDDhhmm。それ以外(PERM など)はそのまま出す
+const ntMs=s=>{ const m=/^(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)/.exec(s||""); return m?Date.UTC(2000+ +m[1],m[2]-1,+m[3],+m[4],+m[5]):null; };
+const ntTime=s=>{ const t=ntMs(s); return t===null?(s||"不明"):wxTime(t/1000).replace(" 日本時間","")+(/EST/.test(s)?"(予定)":""); };
+function showNotam(){
+  const stat=document.getElementById("ntstat"), box=document.getElementById("ntlist");
+  const closed=new Map([...box.querySelectorAll("details")].map(d=>[d.dataset.ap,d.open]));
+  const late=notam&&Date.now()/1000-notam.fetched>10800;
+  stat.textContent=!notam?(ntFailed?"ノータムはまだ取得していないか、読み込めません。公式の情報で確認してください。":"読み込み中…")
+    :"取得: "+wxTime(notam.fetched)+"("+wxAge(notam.fetched)+")。今から"+notam.days+"日先までの分。"+(late?" 自動取得が遅れているか、止まっています。":"")+(ntFailed?" 再読み込みに失敗したため、前に取得した内容です。":"");
+  stat.classList.toggle("old",!!(late||ntFailed));
+  box.replaceChildren();
+  if(!notam) return;
+  const list=wxList(), now=Date.now();
+  for(const row of list.length?list:[{c:sel.value}]){
+    const here=airport(row.c), covered=notam.codes.includes(row.c);
+    const items=(notam.notam[row.c]||[]).filter(n=>ntMs(n.end)===null||ntMs(n.end)>now)
+      .map(n=>({...n,on:ntMs(n.start)===null||ntMs(n.start)<=now}))
+      .sort((a,b)=>(b.on-a.on)||String(a.start).localeCompare(String(b.start)));
+    const d=document.createElement("details"), s=document.createElement("summary"); d.className="nt"; d.dataset.ap=row.c;
+    const on=items.filter(n=>n.on).length;
+    s.textContent=(row.r?row.r+" ":"")+here[1]+" "+row.c+": "+(items.length?items.length+"件(期間中"+on+"件)":"表示するものなし");
+    d.append(s); d.open=closed.has(row.c)?closed.get(row.c):items.length<=10;
+    if(!items.length){
+      const p=document.createElement("p"); p.className="sub";
+      p.textContent=covered?"取得した中には、この空港のノータムがありません。出ていないことの確認にはなりません。":"この空港は取得の対象外です。";
+      d.append(p);
+    }
+    for(const n of items){
+      const item=document.createElement("div"); item.className="ntitem";
+      const title=document.createElement("b"), when=document.createElement("p"), text=document.createElement("pre"); when.className="sub";
+      title.textContent=n.id+" "+(n.on?"期間中":"予定");
+      when.textContent=ntTime(n.start)+" ～ "+ntTime(n.end)+"(日本時間)"+(n.schedule?" / 時間帯(UTC): "+n.schedule:"")+(n.lower||n.upper?" / 高度: "+(n.lower||"")+" ～ "+(n.upper||""):"");
+      text.textContent=n.text;
+      item.append(title,when,text); d.append(item);
+    }
+    box.append(d);
+  }
+}
+window.addEventListener("beforeprint",()=>{ for(const d of document.querySelectorAll("#ntlist details")) d.open=true; });
+
 function render(){
   const [,name,lat,lon]=AIRPORTS.find(a=>a[0]===sel.value);
   const j=new Date(Date.now()+9*3600000), y=j.getUTCFullYear(), m=j.getUTCMonth()+1, d=j.getUTCDate();
@@ -572,7 +633,7 @@ function render(){
   if(from!==here) msg=name+"はMETAR・TAFの情報がないため、約"+km(here,from)+"km離れた"+from[1]+"を表示します。"+(km(here,from)>300?"遠いので、この空港の天気の参考にはなりません。":"");
   else if(here[5]===1){ const t=nearest(here,2); msg=name+"はTAFがありません。TAFは約"+km(here,t)+"km離れた"+t[1]+"("+t[0]+")などを確認してください。"; }
   document.getElementById("metarnote").textContent=msg;
-  showWx();
+  showWx(); showNotam();
   for(const b of document.getElementById("favs").children) b.setAttribute("aria-pressed",b.textContent===name);
   // AIRAC は28日ごと。基準: 2026年11月26日
   const base=Date.UTC(2026,10,26), today=Date.UTC(y,m-1,d);
@@ -1031,7 +1092,7 @@ bulkButton.onclick=()=>{ setBulk(!bulk); scrollTo(0,0); };
 let lastCheck=0;
 async function refresh(){
   lastCheck=Date.now();
-  await Promise.all([loadWx(),loadAll()]); if(stack.open) await buildStack();
+  await Promise.all([loadWx(),loadNotam(),loadAll()]); if(stack.open) await buildStack();
   document.getElementById("checked").textContent="最後の確認: "+jst(lastCheck)+"(10分ごとに自動)";
 }
 document.getElementById("reload").onclick=refresh;
