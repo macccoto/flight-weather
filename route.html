@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>経路の断面図(試作版)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<style>
+:root{--bg:#f6f6f3;--card:#fff;--ink:#1d2420;--sub:#59635d;--line:#d8dcd7;--accent:#1f6b4f;--warn:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#141715;--card:#1e2320;--ink:#e8ebe8;--sub:#a3ada6;--line:#333a35;--accent:#7fd0ac;--warn:#ff9d94}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif;overflow-wrap:anywhere}
+main{max-width:720px;margin:0 auto;padding:0 12px 32px}
+h1{font-size:1.25rem;margin:16px 0 4px}
+h2{font-size:1rem;margin:0 0 8px}
+.sub{color:var(--sub);font-size:.85rem;margin:4px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:12px}
+select,button,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:4px 10px;max-width:100%}
+button{cursor:pointer}
+button:disabled{opacity:.4}
+.main{background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:600;width:100%;margin-top:12px}
+a{color:var(--accent)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.two label{font-size:.85rem;color:var(--sub)}
+.two select,.two input{width:100%;color:var(--ink);font-size:16px}
+#map{height:300px;border-radius:8px;border:1px solid var(--line);margin-top:10px;z-index:0;background:#dde3e6}
+#legs{list-style:none;margin:10px 0 0;padding:0}
+#legs li{border-top:1px solid var(--line);padding:6px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#legs b{flex:1 1 8em}
+#legs .alt{flex-basis:100%;display:flex;gap:8px;align-items:center;font-size:.9rem;color:var(--sub)}
+#legs .alt input{width:7em;color:var(--ink)}
+#legs button{padding:4px 12px}
+.row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center}
+.row input{flex:1 1 10em;min-width:0}
+#msg{margin:8px 0 0}
+.err{color:var(--warn);font-weight:600}
+canvas{display:block;width:100%;height:340px;touch-action:pan-y;border-radius:8px;background:#fff}
+#time{width:100%;padding:0}
+#when{font-weight:600;font-variant-numeric:tabular-nums}
+#read{min-height:3.2em;margin:8px 0 0;font-size:.9rem;font-variant-numeric:tabular-nums}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.8rem;color:var(--sub);margin:8px 0 0;padding:0;list-style:none}
+.key i{display:inline-block;width:20px;height:0;border-top:3px solid;vertical-align:middle;margin-right:5px}
+.key i.b{height:12px;border:0;border-radius:3px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-size:.85rem;font-variant-numeric:tabular-nums;white-space:nowrap;width:100%}
+th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+.note{border:2px solid #d9480f;border-radius:10px;padding:8px 10px;margin-top:12px;font-size:.9rem}
+ul.plain{padding-left:1.2em;margin:4px 0;font-size:.9rem}
+</style>
+</head>
+<body>
+<main>
+<h1>経路の断面図(試作版)</h1>
+<p class="sub">選んだ経路を横から見て、雲・風・気温・地形を重ねます。 <a href="./">気象資料まとめへ</a></p>
+<p class="note">参考用の試作です。運航の判断、障害物の回避、最低高度の確認には使わず、公式の最新資料で確認してください。</p>
+
+<section class="card">
+  <h2>経路</h2>
+  <div class="two">
+    <label>出発<select id="from"></select></label>
+    <label>到着<select id="to"></select></label>
+    <label>全区間の高度(ft)<input id="altall" type="number" inputmode="numeric" min="500" max="22000" step="500" value="5500"></label>
+    <label>真対気速度(kt)<input id="tas" type="number" inputmode="numeric" min="40" max="500" step="5" value="110"></label>
+  </div>
+  <div id="map" role="application" aria-label="経路の地図。タップで経由地を追加"></div>
+  <p class="sub">地図をタップすると経由地が増えます。丸い印はドラッグで動かせます。</p>
+  <div class="row"><input id="ll" aria-label="経由地の緯度経度" placeholder="35.12,138.90 または 3507N13854E"><button id="addll" type="button">経由地に追加</button></div>
+  <ol id="legs"></ol>
+  <button id="go" class="main" type="button">断面図を作る</button>
+  <p id="msg" class="sub" role="status"></p>
+  <button id="demo" type="button" hidden>架空の見本データで表示を試す</button>
+</section>
+
+<section class="card" id="out" hidden>
+  <h2>断面図</h2>
+  <p id="when"></p>
+  <input id="time" type="range" min="0" step="1" aria-label="予報の時刻">
+  <div class="row"><button id="prev" type="button">◀ 1時間前</button><button id="next" type="button">1時間後 ▶</button></div>
+  <canvas id="cv" role="img" aria-label="経路の断面図。数値は下の表と、図をタップしたときの表示で確認できます"></canvas>
+  <p id="read">図をタップすると、その地点と高さの値が出ます。</p>
+  <ul class="key">
+    <li><i style="color:#d9480f"></i>飛ぶ高度</li>
+    <li><i class="b" style="background:#7c93a8"></i>雲量(濃いほど多い)</li>
+    <li><i style="color:#1565c0"></i>0℃</li>
+    <li><i style="color:#1565c0;border-top:1px dashed"></i>10℃ごと</li>
+    <li><i class="b" style="background:#7a6a55"></i>真下の地形</li>
+    <li><i style="color:#4a3d2c;border-top:2px dotted"></i>左右約2km以内の最高地点</li>
+  </ul>
+  <p id="src" class="sub"></p>
+</section>
+
+<section class="card" id="tab" hidden>
+  <h2>区間ごとの目安</h2>
+  <div class="scroll"><table><thead><tr><th>区間</th><th>真方位</th><th>距離</th><th>高度</th><th>風</th><th>向/追い風</th><th>対地</th><th>時間</th><th>気温</th></tr></thead><tbody id="tb"></tbody></table></div>
+  <p class="sub">区間内の平均です。全区間を選んだ時刻の予報で計算し、上昇・降下の時間は入れていません。</p>
+</section>
+
+<details class="card">
+  <summary>図の見方と限界</summary>
+  <ul class="plain">
+    <li>元は気象庁のメソモデル(MSM)の予報です。約11km間隔、気圧面は3時間ごとのデータで、間の時刻は補間です。小さな雲、山あいの風、霧は表せません。</li>
+    <li>雲量は湿度などから推定された値です。雲底や雲頂の高さとしては使えません。</li>
+    <li>着氷や乱気流の予測はしていません。</li>
+    <li>高さは平均海面からの目安です。高度計の指示とは、気圧や気温のぶんずれます。</li>
+    <li>矢羽は上が北です。短い羽が5kt、長い羽が10kt、三角が50kt。</li>
+    <li>地形は粗い標高データで、山頂や鉄塔、送電線、建物が抜けることがあります。</li>
+    <li>上昇と降下は、毎分500ftとして線を引いています。</li>
+    <li>空域、ノータム、通報点は表示しません。</li>
+  </ul>
+</details>
+<p class="sub">気象データ: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>(CC BY 4.0)経由の気象庁 MSM を加工して作成。地図・標高: <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>を加工して作成。</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<script>
+// 空港の位置。index.html の AIRPORTS と同じ内容
+const AIRPORTS = [
+  ["RJCW","稚内",45.4044,141.8022,"北海道",1],
+  ["RJCR","礼文",45.455,141.0392,"北海道",0],
+  ["RJER","利尻",45.2419,141.1875,"北海道",0],
+  ["RJEB","紋別",44.3042,143.4042,"北海道",1],
+  ["RJCM","女満別",43.8806,144.1642,"北海道",2],
+  ["RJCN","中標津",43.5775,144.96,"北海道",1],
+  ["RJCS","計根別",43.4247,144.7414,"北海道",0],
+  ["RJCK","釧路",43.0408,144.1931,"北海道",2],
+  ["RJCB","帯広",42.7333,143.2172,"北海道",2],
+  ["RJCT","帯広(十勝・駐屯地)",42.8903,143.1583,"北海道",0],
+  ["RJEC","旭川",43.6708,142.4475,"北海道",2],
+  ["RJCA","旭川駐屯地",43.7947,142.3658,"北海道",0],
+  ["RJCO","札幌(丘珠)",43.1175,141.3814,"北海道",1],
+  ["RJCC","新千歳",42.7753,141.6925,"北海道",2],
+  ["RJCJ","千歳基地",42.7944,141.6664,"北海道",0],
+  ["RJCY","八雲",42.2456,140.2669,"北海道",0],
+  ["RJ04","鹿部",42.0447,140.7931,"北海道",0],
+  ["RJCH","函館",41.77,140.8219,"北海道",2],
+  ["RJEO","奥尻",42.0717,139.4328,"北海道",0],
+  ["RJSA","青森",40.7333,140.6886,"東北",2],
+  ["RJSM","三沢",40.7053,141.3719,"東北",1],
+  ["RJSH","八戸",40.5519,141.4672,"東北",0],
+  ["RJSO","大湊",41.2328,141.1322,"東北",0],
+  ["RJSR","大館能代",40.1919,140.3717,"東北",1],
+  ["RJSK","秋田",39.6156,140.2186,"東北",2],
+  ["RJSI","花巻",39.4286,141.1353,"東北",2],
+  ["RJSS","仙台",38.1397,140.9169,"東北",2],
+  ["RJSU","霞目",38.2356,140.9231,"東北",0],
+  ["RJST","松島基地",38.4031,141.2119,"東北",0],
+  ["RJSC","山形",38.4119,140.3711,"東北",1],
+  ["RJSY","庄内",38.8122,139.7872,"東北",1],
+  ["RJSF","福島",37.2275,140.4281,"東北",2],
+  ["RJAH","茨城(百里)",36.1817,140.4147,"関東・伊豆諸島",2],
+  ["RJAK","霞ヶ浦",36.0344,140.1931,"関東・伊豆諸島",0],
+  ["RJTU","北宇都宮",36.5147,139.8706,"関東・伊豆諸島",0],
+  ["RJTS","相馬原",36.4347,138.9531,"関東・伊豆諸島",0],
+  ["RJTJ","入間",35.8419,139.4106,"関東・伊豆諸島",0],
+  ["RJTY","横田",35.7486,139.3486,"関東・伊豆諸島",2],
+  ["RJTC","立川",35.7108,139.4031,"関東・伊豆諸島",0],
+  ["RJTF","調布",35.6717,139.5281,"関東・伊豆諸島",1],
+  ["RJTT","羽田",35.5533,139.7811,"関東・伊豆諸島",2],
+  ["RJAA","成田",35.7653,140.3856,"関東・伊豆諸島",2],
+  ["RJTL","下総",35.7989,140.0122,"関東・伊豆諸島",0],
+  ["RJTK","木更津",35.3983,139.9099,"関東・伊豆諸島",0],
+  ["RJTE","館山",34.9875,139.8319,"関東・伊豆諸島",0],
+  ["RJTA","厚木",35.4547,139.45,"関東・伊豆諸島",0],
+  ["RJTO","大島",34.7819,139.3603,"関東・伊豆諸島",1],
+  ["RJAN","新島",34.3694,139.2686,"関東・伊豆諸島",0],
+  ["RJAZ","神津島",34.1894,139.1336,"関東・伊豆諸島",0],
+  ["RJTQ","三宅島",34.0736,139.5603,"関東・伊豆諸島",0],
+  ["RJTH","八丈島",33.115,139.7858,"関東・伊豆諸島",0],
+  ["RJAW","硫黄島",24.7867,141.3242,"関東・伊豆諸島",0],
+  ["RJAM","南鳥島",24.2897,153.9792,"関東・伊豆諸島",0],
+  ["RJSN","新潟",37.9558,139.1117,"中部",2],
+  ["RJSD","佐渡",38.0611,138.4142,"中部",0],
+  ["RJNT","富山",36.6483,137.1875,"中部",2],
+  ["RJNW","能登",37.2933,136.9622,"中部",1],
+  ["RJNK","小松",36.3939,136.4075,"中部",2],
+  ["RJNF","福井",36.1428,136.2239,"中部",0],
+  ["RJAF","松本",36.1667,137.9228,"中部",1],
+  ["RJNS","静岡",34.7961,138.1894,"中部",2],
+  ["RJNY","静浜",34.8128,138.2981,"中部",0],
+  ["RJNH","浜松",34.7503,137.7031,"中部",0],
+  ["RJGG","中部",34.8583,136.8053,"中部",2],
+  ["RJNA","名古屋(小牧)",35.255,136.9244,"中部",0],
+  ["RJNG","岐阜",35.3939,136.8694,"中部",0],
+  ["RJOE","明野",34.5339,136.6722,"近畿",0],
+  ["RJBB","関西",34.4306,135.2303,"近畿",2],
+  ["RJOO","伊丹",34.7844,135.4392,"近畿",2],
+  ["RJOY","八尾",34.5961,135.6028,"近畿",1],
+  ["RJBE","神戸",34.6328,135.2239,"近畿",1],
+  ["RJBT","但馬",35.5128,134.7869,"近畿",1],
+  ["RJBD","南紀白浜",33.6622,135.3644,"近畿",1],
+  ["RJOR","鳥取",35.53,134.1625,"中国・四国",1],
+  ["RJOH","米子(美保)",35.4933,133.2392,"中国・四国",2],
+  ["RJOC","出雲",35.4136,132.89,"中国・四国",2],
+  ["RJOW","石見",34.6764,131.7903,"中国・四国",1],
+  ["RJNO","隠岐",36.1783,133.3233,"中国・四国",0],
+  ["RJOB","岡山",34.7569,133.8553,"中国・四国",2],
+  ["RJBK","岡南",34.5914,133.9333,"中国・四国",0],
+  ["RJOA","広島",34.4361,132.9194,"中国・四国",2],
+  ["RJOI","岩国",34.145,132.2442,"中国・四国",2],
+  ["RJOF","防府北",34.0344,131.5492,"中国・四国",0],
+  ["RJDC","山口宇部",33.93,131.2786,"中国・四国",1],
+  ["RJOZ","小月",34.0453,131.0522,"中国・四国",0],
+  ["RJOT","高松",34.2142,134.0156,"中国・四国",2],
+  ["RJOS","徳島",34.1328,134.6064,"中国・四国",2],
+  ["RJOP","小松島",34.0053,134.6264,"中国・四国",0],
+  ["RJOM","松山",33.8272,132.6997,"中国・四国",2],
+  ["RJOK","高知",33.5461,133.6694,"中国・四国",2],
+  ["RJFR","北九州",33.8456,131.035,"九州",2],
+  ["RJFF","福岡",33.5844,130.4517,"九州",2],
+  ["RJFA","芦屋",33.8831,130.6531,"九州",0],
+  ["RJFZ","築城",33.685,131.0403,"九州",0],
+  ["RJFS","佐賀",33.1497,130.3022,"九州",2],
+  ["RJDM","目達原",33.3253,130.4136,"九州",0],
+  ["RJFU","長崎",32.9169,129.9136,"九州",2],
+  ["RJDU","大村",32.9299,129.9325,"九州",0],
+  ["RJDB","壱岐",33.7492,129.7858,"九州",1],
+  ["RJDT","対馬",34.285,129.3306,"九州",1],
+  ["RJDO","小値賀",33.1908,129.0903,"九州",0],
+  ["RJDK","上五島",33.0136,129.1925,"九州",0],
+  ["RJFE","福江",32.6664,128.8328,"九州",1],
+  ["RJFT","熊本",32.8372,130.8553,"九州",2],
+  ["RJDA","天草",32.4822,130.1589,"九州",0],
+  ["RJFO","大分",33.4794,131.7372,"九州",2],
+  ["ROIT","大分県央",33.0261,131.5056,"九州",0],
+  ["RJFM","宮崎",31.8772,131.4486,"九州",2],
+  ["RJFN","新田原",32.0836,131.4514,"九州",0],
+  ["RJFK","鹿児島",31.8033,130.7169,"九州",2],
+  ["RJFY","鹿屋",31.3675,130.8453,"九州",0],
+  ["RJFG","種子島",30.605,130.9917,"九州",1],
+  ["RJFC","屋久島",30.3856,130.6592,"九州",0],
+  ["RJKA","奄美",28.4308,129.7125,"南西諸島・小笠原",1],
+  ["RJKI","喜界",28.3214,129.9281,"南西諸島・小笠原",1],
+  ["RJKN","徳之島",27.8364,128.8814,"南西諸島・小笠原",0],
+  ["RJKB","沖永良部",27.4317,128.7056,"南西諸島・小笠原",1],
+  ["RORY","与論",27.0439,128.4017,"南西諸島・小笠原",1],
+  ["RORE","伊江島",26.7225,127.7869,"南西諸島・小笠原",0],
+  ["RODN","嘉手納",26.3517,127.7694,"南西諸島・小笠原",2],
+  ["ROTM","普天間",26.2708,127.7481,"南西諸島・小笠原",2],
+  ["ROAH","那覇",26.1958,127.6458,"南西諸島・小笠原",2],
+  ["ROKR","慶良間",26.1683,127.2933,"南西諸島・小笠原",0],
+  ["RORA","粟国",26.5928,127.2403,"南西諸島・小笠原",0],
+  ["ROKJ","久米島",26.3636,126.7139,"南西諸島・小笠原",0],
+  ["ROMD","南大東",25.8467,131.2636,"南西諸島・小笠原",1],
+  ["RORK","北大東",25.9447,131.3269,"南西諸島・小笠原",1],
+  ["ROMY","宮古",24.7828,125.295,"南西諸島・小笠原",1],
+  ["RORS","下地島",24.8267,125.1447,"南西諸島・小笠原",2],
+  ["RORT","多良間",24.6539,124.6753,"南西諸島・小笠原",1],
+  ["ROIG","石垣",24.3964,124.245,"南西諸島・小笠原",2],
+  ["ROYN","与那国",24.4675,122.9797,"南西諸島・小笠原",1],
+  ["RORH","波照間",24.0583,123.8039,"南西諸島・小笠原",0],
+  ["RJCI","父島(洲崎)",27.0701,142.1967,"南西諸島・小笠原",0]
+];
+"use strict";
+const $=id=>document.getElementById(id), R=6371.0088, FT=0.3048, NM=1.852, D=Math.PI/180;
+const LEVELS=[1000,975,950,925,900,850,800,700,600,500,400];
+const VARS=["temperature","relative_humidity","cloud_cover","wind_speed","wind_direction","geopotential_height"];
+const CLIMB=500;
+let pts=[], data=null, ti=0, cursor=null, map=null, layer=null, busy=0;
+
+/* ---- 計算 ---- */
+function dist(a,b){const s=Math.sin((b.lat-a.lat)*D/2)**2+Math.cos(a.lat*D)*Math.cos(b.lat*D)*Math.sin((b.lon-a.lon)*D/2)**2;return 2*R*Math.asin(Math.sqrt(s));}
+function course(a,b){const l=(b.lon-a.lon)*D;return (Math.atan2(Math.sin(l)*Math.cos(b.lat*D),Math.cos(a.lat*D)*Math.sin(b.lat*D)-Math.sin(a.lat*D)*Math.cos(b.lat*D)*Math.cos(l))/D+360)%360;}
+function between(a,b,f){const d=dist(a,b)/R;if(d<1e-9)return{lat:a.lat,lon:a.lon};
+  const A=Math.sin((1-f)*d)/Math.sin(d),B=Math.sin(f*d)/Math.sin(d),c=(p,k)=>k*Math.cos(p.lat*D);
+  const x=c(a,A)*Math.cos(a.lon*D)+c(b,B)*Math.cos(b.lon*D),y=c(a,A)*Math.sin(a.lon*D)+c(b,B)*Math.sin(b.lon*D),z=A*Math.sin(a.lat*D)+B*Math.sin(b.lat*D);
+  return{lat:Math.atan2(z,Math.hypot(x,y))/D,lon:Math.atan2(y,x)/D};}
+function cum(r){const c=[0];for(let i=1;i<r.length;i++)c.push(c[i-1]+dist(r[i-1],r[i]));return c;}
+function at(r,c,d){let i=1;while(i<r.length-1&&d>c[i])i++;const L=c[i]-c[i-1];return between(r[i-1],r[i],L?Math.min(1,Math.max(0,(d-c[i-1])/L)):0);}
+function parseLL(s){
+  s=s.trim().toUpperCase().replace(/[、,]/g,",");
+  let m=s.match(/^(\d{4}|\d{6})N\s*[,\/]?\s*(\d{5}|\d{7})E$/);
+  if(m){const f=(t,n)=>{const d=+t.slice(0,n),mi=+t.slice(n,n+2),se=+(t.slice(n+2)||0);return mi<60&&se<60?d+mi/60+se/3600:NaN;};
+    return check(f(m[1],2),f(m[2],3));}
+  m=s.match(/^(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)$/);
+  return m?check(+m[1],+m[2]):null;
+}
+const check=(lat,lon)=>lat>=22.5&&lat<=47.5&&lon>=120.1&&lon<=149.9?{lat,lon}:null;
+function profile(route,c,g0,g1,tas){ // 飛ぶ高度(m)を距離の関数にする
+  const total=c[c.length-1], slope=CLIMB*FT/(tas*NM/60); // m / km
+  const seg=d=>{let i=1;while(i<route.length-1&&d>=c[i])i++;return i;};
+  return d=>{const i=seg(d);let h=route[i-1].alt*FT;
+    let lim=g0+slope*d; h=Math.min(h,lim);
+    // 前の区間からの上昇・降下
+    if(i>1){const p=route[i-2].alt*FT,q=route[i-1].alt*FT,k=slope*(d-c[i-1]);const v=q>p?Math.min(q,p+k):Math.max(q,p-k);h=Math.min(v,lim);}
+    return Math.min(h,g1+slope*(total-d));};
+}
+function sample(col,h){ // 1地点の高さ h(m) の値
+  const a=col.lv;if(!a.length)return null;
+  let i=1;while(i<a.length-1&&h>a[i].z)i++;
+  const p=a[i-1],q=a[i];if(!q)return null;
+  const f=Math.min(1,Math.max(0,(h-p.z)/(q.z-p.z))),m=k=>p[k]+(q[k]-p[k])*f;
+  return{t:m("t"),rh:m("rh"),c:m("c"),u:m("u"),v:m("v")};
+}
+function field(cols,d,h){
+  let i=1;while(i<cols.length-1&&d>cols[i].d)i++;
+  const p=sample(cols[i-1],h),q=sample(cols[i],h);if(!p||!q)return null;
+  const f=Math.min(1,Math.max(0,(d-cols[i-1].d)/(cols[i].d-cols[i-1].d))),o={};
+  for(const k in p)o[k]=p[k]+(q[k]-p[k])*f;
+  o.ws=Math.hypot(o.u,o.v);o.wd=(Math.atan2(-o.u,-o.v)/D+360)%360;return o;
+}
+function columns(k){return data.cols.map((h,i)=>({d:data.cd[i],lv:LEVELS.map(L=>{
+    const g=v=>h[v+"_"+L+"hPa"]?.[k],w=g("wind_speed"),r=g("wind_direction");
+    return{z:g("geopotential_height"),t:g("temperature"),rh:g("relative_humidity"),c:g("cloud_cover"),u:w==null||r==null?null:-w*Math.sin(r*D),v:w==null||r==null?null:-w*Math.cos(r*D)};
+  }).filter(o=>Object.values(o).every(x=>x!=null&&isFinite(x))).sort((a,b)=>a.z-b.z)}));}
+
+/* ---- データ取得 ---- */
+async function getJSON(u){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),25000);
+  try{const r=await fetch(u,{signal:ac.signal});const j=await r.json().catch(()=>null);
+    if(!r.ok)throw new Error(r.status===429?"データ元の利用回数の上限に達しました。時間をおいて試してください。":"データ元がエラーを返しました("+r.status+(j?.reason?": "+j.reason:"")+")");
+    if(!j)throw new Error("データを読み取れませんでした。");return j;
+  }catch(e){if(e.name==="AbortError"||e instanceof TypeError)throw new Error("気象データを取得できませんでした。通信を確認して、もう一度押してください。");throw e;}
+  finally{clearTimeout(t);}}
+async function weather(sp){
+  const q=new URLSearchParams({latitude:sp.map(p=>p.lat.toFixed(3)).join(),longitude:sp.map(p=>p.lon.toFixed(3)).join(),
+    hourly:VARS.flatMap(v=>LEVELS.map(l=>v+"_"+l+"hPa")).join(),models:"jma_msm",forecast_days:"3",wind_speed_unit:"kn",timeformat:"unixtime"});
+  const [j,meta]=await Promise.all([getJSON("https://api.open-meteo.com/v1/forecast?"+q),getJSON("https://api.open-meteo.com/data/jma_msm/static/meta.json").catch(()=>null)]);
+  const a=(Array.isArray(j)?j:[j]).map(x=>x.hourly);
+  // 予報が入っている時刻だけ残す
+  const ok=a[0].time.map((_,i)=>i).filter(i=>a.every(h=>h.temperature_850hPa?.[i]!=null&&h.geopotential_height_850hPa?.[i]!=null));
+  if(!ok.length)throw new Error("この経路の予報データがありません。");
+  return{cols:a.map(h=>Object.fromEntries(Object.entries(h).map(([k,v])=>[k,ok.map(i=>v[i])]))),time:ok.map(i=>a[0].time[i]),run:meta?.last_run_initialisation_time};
+}
+const Z=10,tiles=new Map();
+function tile(x,y){const k=x+"/"+y;if(!tiles.has(k))tiles.set(k,new Promise((res,rej)=>{
+    const im=new Image();im.crossOrigin="anonymous";
+    im.onload=()=>{try{const c=document.createElement("canvas");c.width=c.height=256;const g=c.getContext("2d",{willReadFrequently:true});g.drawImage(im,0,0);res(g.getImageData(0,0,256,256).data);}catch(e){rej(e);}};
+    im.onerror=()=>res(null); // 海だけのタイルは存在しない
+    im.src=`https://cyberjapandata.gsi.go.jp/xyz/dem_png/${Z}/${k}.png`;}));
+  return tiles.get(k);}
+async function terrain(route,c){
+  const total=c[c.length-1],n=Math.min(1200,Math.max(200,Math.ceil(total/0.25))),S=256*2**Z,rows=[],need=new Set();
+  const px=p=>{const s=Math.sin(p.lat*D);return[(p.lon+180)/360*S,(0.5-Math.log((1+s)/(1-s))/(4*Math.PI))*S];};
+  for(let i=0;i<=n;i++){const d=total*i/n,p=at(route,c,d),[x,y]=px(p),r=2/(40075*Math.cos(p.lat*D)/S);rows.push({d,x,y,r});
+    for(const a of[-r,r])for(const b of[-r,r])need.add(((x+a)>>8)+"/"+((y+b)>>8));}
+  const T={};let got=0;await Promise.all([...need].map(async k=>{const[x,y]=k.split("/");T[k]=await tile(+x,+y);if(T[k])got++;}));
+  if(!got){tiles.clear();return null;}
+  const h=(x,y)=>{x|=0;y|=0;const t=T[(x>>8)+"/"+(y>>8)];if(!t)return 0;const i=((y&255)*256+(x&255))*4;if(t[i+3]===0)return 0;
+    const v=t[i]*65536+t[i+1]*256+t[i+2];return v===8388608?0:(v<8388608?v:v-16777216)*0.01;};
+  return rows.map(o=>{let m=0;const r=Math.ceil(o.r);for(let a=-r;a<=r;a++)for(let b=-r;b<=r;b++)if(a*a+b*b<=o.r*o.r)m=Math.max(m,h(o.x+a,o.y+b));
+    const g=Math.max(0,h(o.x,o.y));return{d:o.d,h:g,m:Math.max(m,g)};});
+}
+function demoWeather(sp){ // 動作確認用の架空の値
+  const t0=Math.floor(Date.now()/3600e3)*3600,time=[...Array(24)].map((_,i)=>t0+i*3600);
+  return{demo:true,time,cols:sp.map((_,i)=>{const o={},f=i/(sp.length-1);for(const L of LEVELS){const z=44330*(1-(L/1013.25)**0.1903),mk=fn=>time.map((_,k)=>fn(k));
+    const cl=k=>Math.max(0,100*Math.exp(-(((f-0.3-k*0.02)/0.18)**2))*Math.exp(-(((z-2000)/900)**2)));
+    o["geopotential_height_"+L+"hPa"]=mk(()=>z);o["temperature_"+L+"hPa"]=mk(k=>12-z*0.0062-4*f+Math.sin(k/4));
+    o["cloud_cover_"+L+"hPa"]=mk(cl);o["relative_humidity_"+L+"hPa"]=mk(k=>40+cl(k)*0.6);
+    o["wind_speed_"+L+"hPa"]=mk(k=>8+z/150+k*0.3);o["wind_direction_"+L+"hPa"]=mk(()=>240+z/100);}return o;})};
+}
+function demoTerrain(total){return[...Array(401)].map((_,i)=>{const f=i/400,h=Math.max(0,900*Math.exp(-(((f-0.35)/0.08)**2))+600*Math.exp(-(((f-0.6)/0.1)**2))+60*Math.sin(f*90)*Math.sin(f*Math.PI));return{d:f*total,h,m:h*1.2};});}
+
+/* ---- 経路の編集 ---- */
+const ap=c=>AIRPORTS.find(a=>a[0]===c), asPt=(a,alt)=>({name:a[1],code:a[0],lat:a[2],lon:a[3],alt});
+const defAlt=()=>clampAlt($("altall").value), clampAlt=v=>Math.min(22000,Math.max(500,Math.round(+v)||5500));
+const tasv=()=>Math.min(500,Math.max(40,+$("tas").value||110));
+function insert(p){
+  let best=1,bv=Infinity;for(let i=1;i<pts.length;i++){const v=dist(pts[i-1],p)+dist(p,pts[i])-dist(pts[i-1],pts[i]);if(v<bv){bv=v;best=i;}}
+  if(pts.length>=22){say("経由地は20か所までです。",1);return;}
+  pts.splice(best,0,{...p,name:"",alt:pts[best-1].alt});changed();}
+function label(i){return pts[i].name||"経由"+i;}
+function changed(){ // 経路を変えたら、古い図は消す
+  data=null;busy++;$("go").disabled=false;$("out").hidden=$("tab").hidden=true;$("demo").hidden=true;say("");render();}
+function render(){
+  $("from").value=pts[0].code;$("to").value=pts[pts.length-1].code;
+  const ol=$("legs");ol.textContent="";
+  pts.forEach((p,i)=>{const li=document.createElement("li"),b=document.createElement("b");b.textContent=label(i);li.append(b);
+    if(i&&i<pts.length-1){const s=document.createElement("span");s.className="sub";s.textContent=p.lat.toFixed(3)+", "+p.lon.toFixed(3);
+      const x=document.createElement("button");x.type="button";x.textContent="削除";x.setAttribute("aria-label",label(i)+"を削除");x.onclick=()=>{pts.splice(i,1);changed();};li.append(s,x);}
+    if(i<pts.length-1){const w=document.createElement("label");w.className="alt";const n=document.createElement("input");n.type="number";n.inputMode="numeric";n.step=500;n.min=500;n.max=22000;n.value=p.alt;
+      n.onchange=()=>{p.alt=clampAlt(n.value);n.value=p.alt;save();if(data)draw();};w.append("↓ 次までの高度",n,"ft");li.append(w);}
+    ol.append(li);});
+  save();drawMap();}
+function save(){const h=pts.map(p=>[p.code||p.lat.toFixed(4)+"_"+p.lon.toFixed(4),p.alt].join("@")).join("~")+"!"+tasv();
+  try{history.replaceState(null,"","#"+h);}catch(e){}
+  try{localStorage.setItem("fw-route",h);}catch(e){}}
+function load(h){
+  const [r,t]=(h||"").split("!"),o=[];for(const s of r.split("~")){const[a,b]=s.split("@"),f=ap(a);
+    if(f)o.push(asPt(f,clampAlt(b)));else{const p=parseLL((a||"").replace("_",","));if(!p)return false;o.push({...p,name:"",alt:clampAlt(b)});}}
+  if(o.length<2||o.length>22||!o[0].code||!o[o.length-1].code)return false;pts=o;if(+t)$("tas").value=t;$("altall").value=o[0].alt;return true;}
+function drawMap(){
+  if(!map)return;layer.clearLayers();const line=[],c=cum(pts);
+  if(c[c.length-1])for(let i=1;i<pts.length;i++)for(let f=0;f<=20;f++){const p=between(pts[i-1],pts[i],f/20);line.push([p.lat,p.lon]);}
+  L.polyline(line,{color:"#d9480f",weight:4}).addTo(layer);
+  pts.forEach((p,i)=>{const end=i===0||i===pts.length-1;
+    const m=L.marker([p.lat,p.lon],{draggable:!end,title:label(i),icon:L.divIcon({className:"",iconSize:[26,26],html:`<div style="width:26px;height:26px;border-radius:50%;border:3px solid #d9480f;background:${end?"#d9480f":"#fff"}"></div>`})}).addTo(layer);
+    m.bindTooltip(label(i),{permanent:true,direction:"top",offset:[0,-12]});
+    if(!end)m.on("dragend",()=>{const q=m.getLatLng();const n=check(q.lat,q.lng);if(n)Object.assign(p,n);else say("予報の範囲の外には置けません。",1);n?changed():render();});});
+}
+function fit(){if(map)map.fitBounds(L.latLngBounds(pts.map(p=>[p.lat,p.lon])),{padding:[36,36]});}
+function say(t,e){$("msg").textContent=t;$("msg").className=e?"err":"sub";}
+
+/* ---- 作成 ---- */
+async function make(demo){
+  const c=cum(pts),total=c[c.length-1];
+  if(total<2)return say("出発と到着に、別の空港を選んでください。",1);
+  const me=++busy;$("go").disabled=true;$("demo").hidden=true;say("データを取得しています…");
+  try{
+    const n=Math.min(20,Math.max(3,Math.ceil(total/20)+1)),cd=[...Array(n)].map((_,i)=>total*i/(n-1)),sp=cd.map(d=>at(pts,c,d));
+    const [w,g]=demo?[demoWeather(sp),demoTerrain(total)]:await Promise.all([weather(sp),terrain(pts,c).catch(()=>null)]);
+    if(me!==busy)return;
+    data={...w,cd,c,total,ground:g,got:Date.now()};cursor=null;
+    const now=Date.now()/1000;ti=data.time.reduce((b,t,i)=>Math.abs(t-now)<Math.abs(data.time[b]-now)?i:b,0);
+    $("time").max=data.time.length-1;$("out").hidden=$("tab").hidden=false;
+    say(demo?"架空の見本データです。実際の天気でも地形でもありません。":g?"":"地形データを取得できませんでした。地形なしで表示しています。",demo||!g);
+    draw();$("out").scrollIntoView({behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"});
+  }catch(e){if(me===busy){say(e.message,1);$("demo").hidden=false;}}
+  finally{if(me===busy)$("go").disabled=false;}
+}
+
+/* ---- 描画 ---- */
+const jst=t=>new Date(t*1000).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:"numeric",day:"numeric",weekday:"short",hour:"2-digit",minute:"2-digit"});
+const utc=t=>{const s=new Date(t*1000).toISOString();return s.slice(8,10)+"日 "+s.slice(11,16)+" UTC";};
+let G=null;
+function draw(){
+  if(!data)return;
+  $("time").value=ti;$("prev").disabled=ti===0;$("next").disabled=ti===data.time.length-1;
+  $("when").textContent=(data.demo?"【架空の見本】":"")+jst(data.time[ti])+"(日本時間) / "+utc(data.time[ti]);
+  $("time").setAttribute("aria-valuetext",$("when").textContent);
+  $("src").textContent=data.demo?"架空の値です。":(data.run?"MSM 最新の初期時刻 "+utc(data.run)+"、":"")+"取得 "+jst(data.got/1000);
+  const cols=columns(ti),cv=$("cv"),W=cv.clientWidth,H=cv.clientHeight,dp=Math.min(3,devicePixelRatio||1);
+  cv.width=W*dp;cv.height=H*dp;const g=cv.getContext("2d");g.scale(dp,dp);g.fillStyle="#fff";g.fillRect(0,0,W,H);
+  const x0=46,x1=W-12,y0=26,y1=H-42,total=data.total,gr=data.ground;
+  const maxAlt=Math.max(...pts.slice(0,-1).map(p=>p.alt)),maxG=gr?Math.max(...gr.map(o=>o.m))/FT:0;
+  const top=Math.min(23000,Math.max(8000,Math.ceil((Math.max(maxAlt,maxG)+2500)/1000)*1000));
+  const X=d=>x0+(x1-x0)*d/total,Y=h=>y1-(y1-y0)*h/(top*FT),iX=x=>(x-x0)/(x1-x0)*total,iY=y=>(y1-y)/(y1-y0)*top*FT;
+  // 雲と気温の格子
+  const s=4,nx=Math.ceil((x1-x0)/s),ny=Math.ceil((y1-y0)/s),T=[];
+  for(let j=0;j<=ny;j++){T.push([]);for(let i=0;i<=nx;i++){const x=Math.min(x1,x0+i*s),y=Math.max(y0,y1-j*s),v=field(cols,iX(x),iY(y));T[j].push(v?v.t:null);
+    if(v&&v.c>3&&i<nx&&j<ny){g.fillStyle=`rgba(96,122,146,${Math.min(.85,v.c/100*.85).toFixed(3)})`;const w=Math.min(s,x1-x);const yy=Math.max(y0,y-s);g.fillRect(x,yy,w,y-yy);}}}
+  // 目盛り
+  g.font="11px system-ui,sans-serif";g.textBaseline="middle";g.lineWidth=1;const st=top>14000?5000:2000;
+  for(let f=0;f<=top;f+=st){g.strokeStyle="rgba(0,0,0,.13)";g.beginPath();g.moveTo(x0,Y(f*FT));g.lineTo(x1,Y(f*FT));g.stroke();g.fillStyle="#333";g.textAlign="right";g.fillText(f.toLocaleString(),x0-5,Y(f*FT));}
+  g.textAlign="left";g.fillText("ft",4,y0-14);
+  // 等温線
+  const labs=[];
+  for(let v=-60;v<=30;v+=10){g.strokeStyle="#1565c0";g.lineWidth=v===0?2.5:1;g.setLineDash(v===0?[]:[4,3]);g.beginPath();let lab=null;
+    for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const a=T[j][i],b=T[j][i+1],c=T[j+1][i+1],d=T[j+1][i];if(a==null||b==null||c==null||d==null)continue;
+      const px=[x0+i*s,Math.min(x1,x0+(i+1)*s)],py=[y1-j*s,Math.max(y0,y1-(j+1)*s)],e=[];
+      const cut=(p,q,xa,ya,xb,yb)=>{if((p<v)!==(q<v)){const f=(v-p)/(q-p);e.push([xa+(xb-xa)*f,ya+(yb-ya)*f]);}};
+      cut(a,b,px[0],py[0],px[1],py[0]);cut(b,c,px[1],py[0],px[1],py[1]);cut(c,d,px[1],py[1],px[0],py[1]);cut(d,a,px[0],py[1],px[0],py[0]);
+      for(let k=0;k+1<e.length;k+=2){g.moveTo(...e[k]);g.lineTo(...e[k+1]);if(!lab||e[k][0]<=lab[0])lab=e[k];}}
+    g.stroke();if(lab)labs.push([v+"℃",Math.min(x1-32,Math.max(x0+(x1-x0)*.42,lab[0]+4)),lab,v]);}
+  g.setLineDash([]);
+  // 地形
+  if(gr){g.fillStyle="#7a6a55";g.beginPath();g.moveTo(x0,y1);for(const o of gr)g.lineTo(X(o.d),Math.max(y0,Y(o.h)));g.lineTo(x1,y1);g.fill();
+    g.strokeStyle="#4a3d2c";g.setLineDash([2,3]);g.lineWidth=1.5;g.beginPath();gr.forEach((o,i)=>g[i?"lineTo":"moveTo"](X(o.d),Y(o.m)));g.stroke();g.setLineDash([]);}
+  const gh=d=>gr?gr[Math.min(gr.length-1,Math.max(0,Math.round(d/total*(gr.length-1))))].h:0;
+  // 矢羽
+  const nb=Math.max(3,Math.floor((x1-x0)/52));
+  for(let i=0;i<nb;i++){const d=total*(i+.5)/nb;for(let f=st===5000?2500:1000;f<top-300;f+=st===5000?2500:2000){const h=f*FT;if([-.02,0,.02].some(k=>h<gh(d+k*total)+150))continue;const v=field(cols,d,h);if(v)barb(g,X(d),Y(h),v.ws,v.wd);}}
+  // 経由地
+  data.c.forEach((d,i)=>{const x=X(d);g.strokeStyle="rgba(0,0,0,.35)";g.lineWidth=1;g.setLineDash([2,4]);g.beginPath();g.moveTo(x,y0);g.lineTo(x,y1);g.stroke();g.setLineDash([]);});
+  g.fillStyle="#111";let last=-99;const end=label(pts.length-1),ew=g.measureText(end).width;
+  data.c.forEach((d,i)=>{const n=label(i),w=g.measureText(n).width,e=i===data.c.length-1;let x=Math.min(x1-w,Math.max(x0-20,X(d)-w/2));if(!e&&(x<last+6||(i&&x+w>x1-ew-6)))return;g.textAlign="left";g.fillText(n,x,y1+12);last=x+w;});
+  g.fillStyle="#555";g.textAlign="left";g.fillText("0",x0,y1+30);g.textAlign="right";g.fillText((total/NM).toFixed(0)+" NM",x1,y1+30);
+  // 飛ぶ高度
+  const pf=profile(pts,data.c,gh(0),gh(total),tasv());g.strokeStyle="#fff";
+  for(const[c,w]of[["#fff",6],["#d9480f",3]]){g.strokeStyle=c;g.lineWidth=w;g.lineJoin="round";g.beginPath();for(let i=0;i<=400;i++){const d=total*i/400;g[i?"lineTo":"moveTo"](X(d),Y(pf(d)));}g.stroke();}
+  for(const[t,x,,v]of labs){const i=Math.min(nx,Math.round((x-x0)/s));for(let j=0;j<ny;j++){const a=T[j][i],b=T[j+1][i];if(a!=null&&b!=null&&(a<v)!==(b<v)){const y=y1-j*s;if(iY(y)>gh(iX(x))+150)tag(g,t,x,Math.max(y0+7,y-10),"#1565c0","left");break;}}}
+  g.strokeStyle="#666";g.lineWidth=1;g.strokeRect(x0,y0,x1-x0,y1-y0);
+  if(data.demo){g.fillStyle="rgba(179,38,30,.9)";g.font="bold 13px system-ui,sans-serif";g.textAlign="center";g.fillText("架空の見本データ",(x0+x1)/2,13);}
+  G={x0,x1,y0,y1,iX,iY,X,Y,cols,gh};
+  if(cursor)readout(g);
+  table(cols);
+}
+function tag(g,t,x,y,c,al){g.textAlign=al;g.lineWidth=3;g.strokeStyle="#fff";g.setLineDash([]);g.strokeText(t,x,y);g.fillStyle=c;g.fillText(t,x,y);}
+function barb(g,x,y,ws,wd){
+  const k=Math.round(ws/5)*5;g.save();g.translate(x,y);g.strokeStyle=g.fillStyle="#222";g.lineWidth=1.2;
+  if(k<5){g.beginPath();g.arc(0,0,3,0,7);g.stroke();g.restore();return;}
+  g.rotate(wd*D);g.beginPath();g.moveTo(0,0);g.lineTo(0,-20);let p=-20,r=k; // 上が風上。羽は時計回り側
+  if(r<10)p+=3;
+  while(r>=50){g.moveTo(0,p);g.lineTo(8,p+2);g.lineTo(0,p+5);g.fill();p+=6;r-=50;}
+  while(r>=10){g.moveTo(0,p);g.lineTo(8,p-3);p+=3.5;r-=10;}
+  if(r>=5){g.moveTo(0,p);g.lineTo(4.5,p-1.7);}
+  g.stroke();g.restore();}
+const dir=w=>String(Math.round(w/10)*10%360||360).padStart(3,"0")+"°";
+function readout(g){
+  const{d,h}=cursor,v=field(G.cols,d,h);if(!v)return;const x=G.X(d),y=G.Y(h);
+  g.strokeStyle="#111";g.lineWidth=1.5;g.beginPath();g.arc(x,y,7,0,7);g.moveTo(x-12,y);g.lineTo(x+12,y);g.moveTo(x,y-12);g.lineTo(x,y+12);g.stroke();
+  const gr=data.ground?G.gh(d):null;
+  $("read").textContent=`出発から${(d/NM).toFixed(0)}NM・${(Math.round(h/FT/100)*100).toLocaleString()}ft: `+(gr!=null&&h<gr?"地面の下です。":`風 ${dir(v.wd)} ${v.ws.toFixed(0)}kt、気温 ${deg(v.t)}℃、湿度 ${v.rh.toFixed(0)}%、雲量 ${v.c.toFixed(0)}%`)+(gr!=null?`(真下の標高 約${(Math.round(gr/FT/100)*100).toLocaleString()}ft)`:"");
+}
+function table(cols){
+  const tb=$("tb"),tas=tasv();tb.textContent="";let D0=0,M=0,bad=false;
+  const row=a=>{const tr=document.createElement("tr");a.forEach(t=>{const e=document.createElement("td");e.textContent=t;tr.append(e);});tb.append(tr);};
+  for(let i=1;i<pts.length;i++){const a=data.c[i-1],b=data.c[i],L=b-a;if(L<.01)continue;let u=0,v=0,t=0,m=0,n=12;
+    for(let k=0;k<n;k++){const d=a+L*(k+.5)/n,p=at(pts,data.c,d),q=at(pts,data.c,Math.min(b,d+.01)),f=field(cols,d,pts[i-1].alt*FT),tc=course(p,dist(p,q)>1e-4?q:pts[i]);if(!f){bad=true;continue;}
+      const an=(f.wd-tc)*D,xw=f.ws*Math.sin(an),gs=Math.abs(xw)<tas?Math.sqrt(tas*tas-xw*xw)-f.ws*Math.cos(an):0;u+=f.u/n;v+=f.v/n;t+=f.t/n;if(gs>5)m+=L/n/NM/gs*60;else m=Infinity;}
+    const ws=Math.hypot(u,v),wd=(Math.atan2(-u,-v)/D+360)%360,tc=course(pts[i-1],pts[i]),hw=ws*Math.cos((wd-tc)*D);D0+=L;M+=m;
+    row([label(i-1)+"→"+label(i),String(Math.round(tc)%360).padStart(3,"0")+"°",(L/NM).toFixed(0)+"NM",pts[i-1].alt.toLocaleString()+"ft",dir(wd)+" "+ws.toFixed(0)+"kt",(hw>=0?"向 ":"追 ")+Math.abs(hw).toFixed(0)+"kt",isFinite(m)?(L/NM/m*60).toFixed(0)+"kt":"—",isFinite(m)?hm(m):"—",deg(t)+"℃"]);}
+  row(["合計","",(D0/NM).toFixed(0)+"NM","","","","",isFinite(M)&&!bad?hm(M):"—",""]);
+}
+const deg=t=>Math.round(t)||0;
+const hm=m=>{m=Math.round(m);return m>=60?Math.floor(m/60)+"時間"+m%60+"分":m+"分";};
+
+/* ---- 操作 ---- */
+for(const s of[$("from"),$("to")]){const gs={};AIRPORTS.forEach(a=>{if(!gs[a[4]]){gs[a[4]]=document.createElement("optgroup");gs[a[4]].label=a[4];s.append(gs[a[4]]);}const o=document.createElement("option");o.value=a[0];o.textContent=a[1]+" "+a[0];gs[a[4]].append(o);});}
+$("from").onchange=e=>{pts[0]=asPt(ap(e.target.value),pts[0].alt);changed();fit();};
+$("to").onchange=e=>{pts[pts.length-1]=asPt(ap(e.target.value),pts[pts.length-1].alt);changed();fit();};
+$("altall").onchange=e=>{const v=clampAlt(e.target.value);e.target.value=v;pts.forEach(p=>p.alt=v);render();if(data)draw();};
+$("tas").onchange=e=>{e.target.value=tasv();save();if(data)draw();};
+$("addll").onclick=()=>{const p=parseLL($("ll").value);if(!p)return say("緯度経度を読み取れません。例: 35.12,138.90 または 3507N13854E",1);$("ll").value="";insert(p);fit();};
+$("ll").onkeydown=e=>{if(e.key==="Enter")$("addll").click();};
+$("go").onclick=()=>make(false);$("demo").onclick=()=>make(true);
+$("time").oninput=e=>{ti=+e.target.value;draw();};
+$("prev").onclick=()=>{if(ti>0){ti--;draw();}};$("next").onclick=()=>{if(ti<data.time.length-1){ti++;draw();}};
+$("cv").onclick=e=>{const r=$("cv").getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;if(!G||x<G.x0||x>G.x1||y<G.y0||y>G.y1)return;cursor={d:G.iX(x),h:G.iY(y)};draw();};
+let rt;addEventListener("resize",()=>{clearTimeout(rt);rt=setTimeout(draw,150);});
+let saved="";try{saved=localStorage.getItem("fw-route")||"";}catch(e){}
+if(!load(location.hash.slice(1))&&!load(saved)){pts=[asPt(ap("RJTF"),5500),{name:"",lat:35.25,lon:139.15,alt:5500},{name:"",lat:34.75,lon:137.9,alt:5500},asPt(ap("RJOY"),5500)];}
+if(window.L){map=L.map("map");layer=L.layerGroup().addTo(map);
+  map.setView([35.5,137.5],6);
+  L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png",{minZoom:5,maxZoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>'}).addTo(map);
+  map.on("click",e=>{const p=check(e.latlng.lat,e.latlng.lng);p?insert(p):say("予報の範囲の外です。",1);});
+}else $("map").textContent="地図を読み込めませんでした。経由地は下の欄に緯度経度で入れてください。";
+render();fit();
+</script>
+</body>
+</html>
