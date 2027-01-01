@@ -34,6 +34,8 @@ a{color:var(--accent)}
 .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center}
 .row input{flex:1 1 10em;min-width:0}
 #msg{margin:8px 0 0}
+.sunset{margin:8px 0;font-variant-numeric:tabular-nums}
+.sunset b{font-size:1.25rem}
 .err{color:var(--warn);font-weight:600}
 canvas{display:block;width:100%;height:340px;touch-action:pan-y;border-radius:8px;background:#fff}
 #time{width:100%;padding:0}
@@ -64,6 +66,7 @@ ul.plain{padding-left:1.2em;margin:4px 0;font-size:.9rem}
     <label>全区間の高度(ft)<input id="altall" type="number" inputmode="numeric" min="500" max="22000" step="500" value="5500"></label>
     <label>真対気速度(kt)<input id="tas" type="number" inputmode="numeric" min="40" max="500" step="5" value="110"></label>
   </div>
+  <p class="sunset"></p>
   <div id="map" role="application" aria-label="経路の地図。タップで経由地を追加"></div>
   <p class="sub">地図をタップすると経由地が増えます。丸い印はドラッグで動かせます。</p>
   <div class="row"><input id="ll" aria-label="経由地の緯度経度" placeholder="35.12,138.90 または 3507N13854E"><button id="addll" type="button">経由地に追加</button></div>
@@ -76,6 +79,7 @@ ul.plain{padding-left:1.2em;margin:4px 0;font-size:.9rem}
 <section class="card" id="out" hidden>
   <h2>断面図</h2>
   <p id="when"></p>
+  <p class="sunset"></p>
   <input id="time" type="range" min="0" step="1" aria-label="予報の時刻">
   <div class="row"><button id="prev" type="button">◀ 1時間前</button><button id="next" type="button">1時間後 ▶</button></div>
   <canvas id="cv" role="img" aria-label="経路の断面図。数値は下の表と、図をタップしたときの表示で確認できます"></canvas>
@@ -350,6 +354,56 @@ function demoWeather(sp){ // 動作確認用の架空の値
 }
 function demoTerrain(total){return[...Array(401)].map((_,i)=>{const f=i/400,h=Math.max(0,900*Math.exp(-(((f-0.35)/0.08)**2))+600*Math.exp(-(((f-0.6)/0.1)**2))+60*Math.sin(f*90)*Math.sin(f*Math.PI));return{d:f*total,h,m:h*1.2};});}
 
+/* ---- 日の入り ---- */
+const sunDay=(()=>{ // 気象資料まとめと同じ計算式
+const R = Math.PI/180, sin = x=>Math.sin(x*R), cos = x=>Math.cos(x*R);
+const norm = x => ((x%360)+360)%360;
+// J2000.0 からの日数(力学時。2020年代の差 約69秒を加える)
+const days = ms => ms/86400000 + 2440587.5 - 2451545.0 + 69/86400;
+
+function sunEcl(d){
+  const g = 357.529 + 0.98560028*d;
+  return {lon: norm(280.459 + 0.98564736*d + 1.915*sin(g) + 0.020*sin(2*g)), lat:0};
+}
+function altitude(ecl, d, lat, lon){
+  const e = 23.439 - 0.00000036*d, l = ecl.lon, b = ecl.lat;
+  const ra = Math.atan2(sin(l)*cos(e) - Math.tan(b*R)*sin(e), cos(l))/R;
+  const dec = Math.asin(sin(b)*cos(e) + cos(b)*sin(e)*sin(l))/R;
+  const H = 280.46061837 + 360.98564736629*(d - 69/86400) + lon - ra;
+  return Math.asin(sin(lat)*sin(dec) + cos(lat)*cos(dec)*cos(H))/R;
+}
+const sunOver = (ms,lat,lon) => { const d=days(ms); return altitude(sunEcl(d),d,lat,lon) + 0.833; };
+function riseSet(f, start, lat, lon){
+  let rise=null, set=null, step=600000, a=f(start,lat,lon);
+  for(let t=start; t<start+86400000; t+=step){
+    const b=f(t+step,lat,lon);
+    if((a<0)!==(b<0)){
+      let lo=t, hi=t+step;
+      for(let i=0;i<20;i++){ const mid=(lo+hi)/2; if((f(mid,lat,lon)<0)===(a<0)) lo=mid; else hi=mid; }
+      if(a<0) rise=lo; else set=lo;
+    }
+    a=b;
+  }
+  return {rise,set};
+}
+  return (ms,lat,lon)=>riseSet(sunOver,ms,lat,lon);})();
+function showSun(){ // 予報の時刻を選んでいるときはその日、それ以外は今日
+  const now=Date.now(), day=t=>new Date(t+9*3600000).toISOString().slice(0,10);
+  const t=data&&!data.demo?data.time[ti]*1000:now, today=day(t)===day(now);
+  const start=Date.parse(day(t)+"T00:00:00+09:00"), md=+day(t).slice(5,7)+"/"+ +day(t).slice(8);
+  for(const box of document.querySelectorAll(".sunset")){
+    box.replaceChildren(md+(today?"(今日)":"")+"の日の入り(計算値)");
+    for(const [role,p] of [["出発",pts[0]],["到着",pts[pts.length-1]]]){
+      const set=sunDay(start,p.lat,p.lon).set, line=document.createElement("div"), b=document.createElement("b");
+      const x=new Date(Math.round(set/60000)*60000+9*3600000), min=Math.floor((set-now)/60000);
+      b.textContent=set===null?"なし":x.getUTCHours()+":"+String(x.getUTCMinutes()).padStart(2,"0");
+      line.append(role+" "+p.name+" ",b,set===null||!today?"":min<0?"(過ぎました)":"(あと"+(min>=60?Math.floor(min/60)+"時間":"")+(min%60)+"分)");
+      box.append(line);
+    }
+  }
+}
+setInterval(showSun,60000);
+
 /* ---- 経路の編集 ---- */
 const ap=c=>AIRPORTS.find(a=>a[0]===c), asPt=(a,alt)=>({name:a[1],code:a[0],lat:a[2],lon:a[3],alt});
 const defAlt=()=>clampAlt($("altall").value), clampAlt=v=>Math.min(22000,Math.max(500,Math.round(+v)||5500));
@@ -370,7 +424,7 @@ function render(){
     if(i<pts.length-1){const w=document.createElement("label");w.className="alt";const n=document.createElement("input");n.type="number";n.inputMode="numeric";n.step=500;n.min=500;n.max=22000;n.value=p.alt;
       n.onchange=()=>{p.alt=clampAlt(n.value);n.value=p.alt;save();if(data)draw();};w.append("↓ 次までの高度",n,"ft");li.append(w);}
     ol.append(li);});
-  save();drawMap();}
+  save();drawMap();showSun();}
 function save(){const h=pts.map(p=>[p.code||p.lat.toFixed(4)+"_"+p.lon.toFixed(4),p.alt].join("@")).join("~")+"!"+tasv();
   try{history.replaceState(null,"","#"+h);}catch(e){}
   try{localStorage.setItem("fw-route",h);}catch(e){}}
@@ -462,7 +516,7 @@ function draw(){
   if(data.demo){g.fillStyle="rgba(179,38,30,.9)";g.font="bold 13px system-ui,sans-serif";g.textAlign="center";g.fillText("架空の見本データ",(x0+x1)/2,13);}
   G={x0,x1,y0,y1,iX,iY,X,Y,cols,gh};
   if(cursor)readout(g);
-  table(cols);
+  table(cols);showSun();
 }
 function tag(g,t,x,y,c,al){g.textAlign=al;g.lineWidth=3;g.strokeStyle="#fff";g.setLineDash([]);g.strokeText(t,x,y);g.fillStyle=c;g.fillText(t,x,y);}
 function barb(g,x,y,ws,wd){
