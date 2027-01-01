@@ -55,11 +55,13 @@ ul.plain{padding-left:1.2em;margin:4px 0;font-size:.9rem}
 <body>
 <main>
 <h1>経路の断面図(試作版)</h1>
-<p class="sub">選んだ経路を横から見て、雲・風・気温・地形を重ねます。 <a href="./">気象資料まとめへ</a></p>
+<p class="sub">選んだ経路を横から見て、雲・風・気温・地形を重ねます。 <a href="./">← 気象資料まとめへ</a></p>
 <p class="note">参考用の試作です。運航の判断、障害物の回避、最低高度の確認には使わず、公式の最新資料で確認してください。</p>
 
 <section class="card">
   <h2>経路</h2>
+  <button id="cs3" class="main" type="button">岡南 → 訓練空域CS3 → 岡南</button>
+  <p class="sub">押すと、往復の経路(2,500ft)と断面図を出します。空域の中心へ直線で結ぶだけで、実際の飛行経路や通報点ではありません。CS3は地表から3,000ft。</p>
   <div class="two">
     <label>出発<select id="from"></select></label>
     <label>到着<select id="to"></select></label>
@@ -111,10 +113,10 @@ ul.plain{padding-left:1.2em;margin:4px 0;font-size:.9rem}
     <li>矢羽は上が北です。短い羽が5kt、長い羽が10kt、三角が50kt。</li>
     <li>地形は粗い標高データで、山頂や鉄塔、送電線、建物が抜けることがあります。</li>
     <li>上昇と降下は、毎分500ftとして線を引いています。</li>
-    <li>空域、ノータム、通報点は表示しません。</li>
+    <li>空域は訓練空域CS3の範囲だけを地図に出します。ほかの空域、ノータム、通報点は表示しません。</li>
   </ul>
 </details>
-<p class="sub">気象データ: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>(CC BY 4.0)経由の気象庁 MSM を加工して作成。地図・標高: <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>を加工して作成。</p>
+<p class="sub">気象データ: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>(CC BY 4.0)経由の気象庁 MSM を加工して作成。地図・標高: <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>を加工して作成。訓練空域の範囲: 地理院地図「民間訓練試験空域」(国土交通省航空局)を加工して作成。誤差を含む場合があります(2027年1月2日取得)。</p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
 <script>
@@ -404,6 +406,11 @@ function showSun(){ // 予報の時刻を選んでいるときはその日、そ
 }
 setInterval(showSun,60000);
 
+/* ---- 訓練空域 ---- */
+// 地理院地図「民間訓練試験空域」の CS3(地表〜3,000ft)。2027年1月2日取得
+const CS3=[[34.57,134.49722],[34.75333,134.44722],[34.72,134.24722],[34.60333,134.16389],[34.53667,134.16389],[34.50333,134.24722],[34.50333,134.49722]];
+const CS3_MID={lat:34.62,lon:134.33};
+
 /* ---- 経路の編集 ---- */
 const ap=c=>AIRPORTS.find(a=>a[0]===c), asPt=(a,alt)=>({name:a[1],code:a[0],lat:a[2],lon:a[3],alt});
 const defAlt=()=>clampAlt($("altall").value), clampAlt=v=>Math.min(22000,Math.max(500,Math.round(+v)||5500));
@@ -430,7 +437,7 @@ function save(){const h=pts.map(p=>[p.code||p.lat.toFixed(4)+"_"+p.lon.toFixed(4
   try{localStorage.setItem("fw-route",h);}catch(e){}}
 function load(h){
   const [r,t]=(h||"").split("!"),o=[];for(const s of r.split("~")){const[a,b]=s.split("@"),f=ap(a);
-    if(f)o.push(asPt(f,clampAlt(b)));else{const p=parseLL((a||"").replace("_",","));if(!p)return false;o.push({...p,name:"",alt:clampAlt(b)});}}
+    if(f)o.push(asPt(f,clampAlt(b)));else{const p=parseLL((a||"").replace("_",","));if(!p)return false;o.push({...p,name:dist(p,CS3_MID)<0.1?"CS3":"",alt:clampAlt(b)});}}
   if(o.length<2||o.length>22||!o[0].code||!o[o.length-1].code)return false;pts=o;if(+t)$("tas").value=t;$("altall").value=o[0].alt;return true;}
 function drawMap(){
   if(!map)return;layer.clearLayers();const line=[],c=cum(pts);
@@ -556,6 +563,7 @@ $("altall").onchange=e=>{const v=clampAlt(e.target.value);e.target.value=v;pts.f
 $("tas").onchange=e=>{e.target.value=tasv();save();if(data)draw();};
 $("addll").onclick=()=>{const p=parseLL($("ll").value);if(!p)return say("緯度経度を読み取れません。例: 35.12,138.90 または 3507N13854E",1);$("ll").value="";insert(p);fit();};
 $("ll").onkeydown=e=>{if(e.key==="Enter")$("addll").click();};
+$("cs3").onclick=()=>{const a=ap("RJBK");pts=[asPt(a,2500),{name:"CS3",...CS3_MID,alt:2500},asPt(a,2500)];$("altall").value=2500;changed();fit();make(false);};
 $("go").onclick=()=>make(false);$("demo").onclick=()=>make(true);
 $("time").oninput=e=>{ti=+e.target.value;draw();};
 $("prev").onclick=()=>{if(ti>0){ti--;draw();}};$("next").onclick=()=>{if(ti<data.time.length-1){ti++;draw();}};
@@ -565,6 +573,7 @@ let saved="";try{saved=localStorage.getItem("fw-route")||"";}catch(e){}
 if(!load(location.hash.slice(1))&&!load(saved)){pts=[asPt(ap("RJTF"),5500),{name:"",lat:35.25,lon:139.15,alt:5500},{name:"",lat:34.75,lon:137.9,alt:5500},asPt(ap("RJOY"),5500)];}
 if(window.L){map=L.map("map");layer=L.layerGroup().addTo(map);
   map.setView([35.5,137.5],6);
+  L.polygon(CS3,{color:"#1565c0",weight:2,fillOpacity:.12,interactive:false}).addTo(map).bindTooltip("CS3 地表〜3,000ft",{permanent:true,direction:"center"});
   L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png",{minZoom:5,maxZoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>'}).addTo(map);
   map.on("click",e=>{const p=check(e.latlng.lat,e.latlng.lng);p?insert(p):say("予報の範囲の外です。",1);});
 }else $("map").textContent="地図を読み込めませんでした。経由地は下の欄に緯度経度で入れてください。";

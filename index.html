@@ -62,6 +62,7 @@ figure.stale{border:3px solid #d9480f;border-radius:10px;padding:8px}
 .wxap+.wxap{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}
 .wxhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .wxhead button{margin-left:auto}
+a.go{display:block;text-align:center;border:1px solid var(--accent);border-radius:8px;padding:10px;font-weight:600;text-decoration:none}
 #wxstat.old,#ntstat.old{color:#b3261e;font-weight:600}
 .nt{margin:8px 0}
 .ntitem{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0}
@@ -114,6 +115,7 @@ figure .pic{display:block}
 </div>
 <h1>気象資料まとめ</h1>
 <p class="sub">これは試作版です。運航の判断は、必ず公式の最新情報で確認してください。</p>
+<p class="noprint"><a class="go" href="route.html">経路の断面図へ →</a></p>
 <p class="sub printonly" id="stamp"></p>
 <p class="sub">図の出典: <a target="_blank" rel="noopener" href="https://www.jma.go.jp/">気象庁ホームページ</a>(PDFは画像に変換して表示)。図の中の対象時刻も必ず確認してください。</p>
 <p class="noprint"><button id="reload" type="button">図を最新にする</button> <span class="sub" id="checked">開いている間は10分ごとに自動で確認します。</span></p>
@@ -236,6 +238,10 @@ figure .pic{display:block}
 <p><button id="reset" type="button">並び順・開閉・表示する図を初期状態に戻す</button></p>
 <details class="noprint" id="history">
   <summary>更新の履歴</summary>
+  <p class="sub">2027年1月2日</p>
+  <ul>
+    <li>経路の断面図へのリンクを付けました。</li>
+  </ul>
   <p class="sub">2026年12月23日</p>
   <ul>
     <li>ノータムを空港ごとに表示するようにしました。</li>
