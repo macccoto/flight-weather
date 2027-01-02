@@ -306,6 +306,7 @@ figure .pic[hidden]{display:none}
   <summary>更新の履歴</summary>
   <p class="sub">2027年1月2日</p>
   <ul>
+    <li>飛行場の一覧に舞鶴(RJBM)を足しました。天気の通報はないため、ノータムと近くの空港のMETAR・TAFを表示します。</li>
     <li>衛星画像・地上天気図・三十分大気解析を、過去から再生できるようにしました。雨雲レーダーを追加しました。地上天気図は24・48時間後の予想まで続けて見られます。</li>
     <li>下層悪天予想図を、3・6・9時間後の順に再生できるようにしました。</li>
     <li>一部の高層天気図に、色を付けて見るボタンを付けました(原本はそのまま残ります)。</li>
@@ -412,6 +413,7 @@ const AIRPORTS = [
   ["RJOY","八尾",34.5961,135.6028,"近畿",1],
   ["RJBE","神戸",34.6328,135.2239,"近畿",1],
   ["RJBT","但馬",35.5128,134.7869,"近畿",1],
+  ["RJBM","舞鶴",35.4894,135.3767,"近畿",0],
   ["RJBD","南紀白浜",33.6622,135.3644,"近畿",1],
   ["RJOR","鳥取",35.53,134.1625,"中国・四国",1],
   ["RJOH","米子(美保)",35.4933,133.2392,"中国・四国",2],
@@ -705,7 +707,7 @@ function ntItem(n){
   item.append(title,when,text); return item;
 }
 // 空港の一覧に無い地点略号の分。件数が多いので、閉じた欄にして、言葉で絞れるようにする
-const NT_EXTRA={RJJJ:"福岡FIR(全国の空域・航空路など)",RJTI:"東京ヘリポート",RJBM:"",RJDR:""};
+const NT_EXTRA={RJJJ:"福岡FIR(全国の空域・航空路など)",RJTI:"東京ヘリポート",RJBM:"舞鶴",RJDR:""};
 var ntWord="";
 function showNotamExtra(box,closed){
   const now=Date.now();
@@ -713,7 +715,7 @@ function showNotamExtra(box,closed){
     const items=(notam.notam[code]||[]).filter(n=>ntMs(n.end)===null||ntMs(n.end)>now)
       .map(n=>({...n,on:ntMs(n.start)===null||ntMs(n.start)<=now}))
       .sort((a,b)=>(b.on-a.on)||String(a.start).localeCompare(String(b.start)));
-    if(!items.length) continue;
+    if(!items.length||box.querySelector('details[data-ap="'+code+'"]')) continue;   // 空港として上に出した分は重ねない
     const d=document.createElement("details"), s=document.createElement("summary"); d.className="nt extra"; d.dataset.ap=code;
     s.textContent=(name?name+" ":"")+code+": "+items.length+"件(期間中"+items.filter(n=>n.on).length+"件)";
     d.append(s); d.open=!!closed.get(code);
