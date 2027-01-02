@@ -70,6 +70,9 @@ ul.plain{padding-left:1.2em;margin:4px 0;font-size:.9rem}
 .ntpop{max-height:240px;overflow:auto;min-width:220px;color:#1d2420}
 .icechk{display:flex;flex-direction:row;gap:6px;align-items:center;margin:6px 0}
 .icechk input{width:auto;min-height:0;flex:none;margin:0}
+#favs{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+.fav{display:flex;gap:6px}
+.fav button:first-child{flex:1}
 </style>
 </head>
 <body>
@@ -90,6 +93,7 @@ ul.plain{padding-left:1.2em;margin:4px 0;font-size:.9rem}
   <h2>経路</h2>
   <button id="cs3" class="main" type="button">岡南 → 訓練空域CS3 → 岡南</button>
   <p class="sub">押すと、往復の経路(2,500ft)と断面図を出します。空域の中心へ直線で結ぶだけで、実際の飛行経路や通報点ではありません。CS3は地表から3,000ft。</p>
+  <div id="favs" aria-label="保存した経路"></div>
   <div class="two">
     <label>出発<select id="from"></select></label>
     <label>到着<select id="to"></select></label>
@@ -101,6 +105,7 @@ ul.plain{padding-left:1.2em;margin:4px 0;font-size:.9rem}
   <p class="sub">地図をタップすると経由地が増えます。丸い印はドラッグで動かせます。</p>
   <div class="row"><input id="ll" aria-label="経由地の緯度経度" placeholder="35.12,138.90 または 3507N13854E"><button id="addll" type="button">経由地に追加</button></div>
   <ol id="legs"></ol>
+  <div class="row"><input id="favname" aria-label="保存する経路の名前" placeholder="名前(例: 松山往復)" maxlength="30"><button id="favsave" type="button">この経路を保存</button></div>
   <button id="go" class="main" type="button">断面図を作る</button>
   <p id="msg" class="sub" role="status"></p>
   <button id="demo" type="button" hidden>架空の見本データで表示を試す</button>
@@ -609,6 +614,25 @@ $("tas").onchange=e=>{e.target.value=tasv();save();if(data)draw();};
 $("addll").onclick=()=>{const p=parseLL($("ll").value);if(!p)return say("緯度経度を読み取れません。例: 35.12,138.90 または 3507N13854E",1);$("ll").value="";insert(p);fit();};
 $("ll").onkeydown=e=>{if(e.key==="Enter")$("addll").click();};
 $("cs3").onclick=()=>{const a=ap("RJBK");pts=[asPt(a,2500),{name:"CS3",...CS3_MID,alt:2500},asPt(a,2500)];$("altall").value=2500;changed();fit();make(false);};
+/* ---- 経路の保存(この端末だけ) ---- */
+const favs=()=>{try{const v=JSON.parse(localStorage.getItem("fw-favs"));return Array.isArray(v)?v:[];}catch(e){return[];}};
+function setFavs(v){try{localStorage.setItem("fw-favs",JSON.stringify(v));}catch(e){say("この端末には保存できませんでした。",1);}showFavs();}
+function showFavs(){
+  const box=$("favs");box.textContent="";
+  favs().forEach((f,i)=>{const row=document.createElement("div");row.className="fav";
+    const use=document.createElement("button"),del=document.createElement("button");use.type=del.type="button";
+    use.textContent=f.n;use.onclick=()=>{if(!load(f.h))return say("この経路は読み込めませんでした。",1);changed();fit();make(false);};
+    del.textContent="削除";del.setAttribute("aria-label",f.n+"を削除");
+    del.onclick=()=>{if(del.dataset.sure)return setFavs(favs().filter((x,j)=>j!==i));del.dataset.sure="1";del.textContent="もう一度で削除";};
+    row.append(use,del);box.append(row);});
+}
+$("favsave").onclick=()=>{
+  const h=pts.map(p=>[p.code||p.lat.toFixed(4)+"_"+p.lon.toFixed(4),p.alt].join("@")).join("~")+"!"+tasv();
+  const n=$("favname").value.trim()||label(0)+" → "+label(pts.length-1), v=favs().filter(f=>f.n!==n);
+  if(v.length>=20)return say("保存は20件までです。使わないものを削除してください。",1);
+  setFavs([...v,{n,h}]);$("favname").value="";say("「"+n+"」を保存しました。上のボタンから呼び出せます。");
+};
+showFavs();
 $("go").onclick=()=>make(false);$("demo").onclick=()=>make(true);
 $("ice").onchange=()=>{if(data)draw();};
 $("time").oninput=e=>{ti=+e.target.value;draw();};
@@ -765,5 +789,6 @@ for(const id of ["ntw","ntwhen","ntmap"]) $(id).onchange=show;
 window.ntRoute=show; load(); setInterval(load,600000);
 })();
 </script>
+<script src="ja.js"></script>
 </body>
 </html>

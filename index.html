@@ -311,6 +311,7 @@ figure .pic[hidden]{display:none}
     <li>ノータムに、RJJJ(全国の空域・航空路など)の分を足しました。</li>
     <li>経路の断面図のページで、経路の近くのノータムを見られるようにしました。</li>
     <li>「IFR向けの資料」の欄を足し、経路の断面図に、着氷に注意する所の目安を色で出すようにしました。</li>
+    <li>METAR・TAF・ノータムの略語に日本語の意味を出すボタンと、経路を保存するボタンを足しました。</li>
   </ul>
   <p class="sub">2026年12月23日</p>
   <ul>
@@ -1484,5 +1485,6 @@ if(state.bulk) setBulk(true);
 // 日付が変わったら計算し直す
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ render(); if(due()) refresh(); } });
 </script>
+<script src="ja.js"></script>
 </body>
 </html>
