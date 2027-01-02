@@ -177,6 +177,7 @@ figure .pic[hidden]{display:none}
 <details data-id="now" open>
   <summary>今の天気</summary>
   <figure data-fig="asas"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/fcd/yoho/data/wxchart/quick/ASAS_COLOR.pdf">地上解析天気図(PDF)</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/fcd/yoho/data/wxchart/quick/ASAS_COLOR.pdf"><img alt="地上解析天気図(PDF)" referrerpolicy="no-referrer" hidden></a></figure>
+  <figure data-fig="radar"><figcaption><a target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/nowc/">雨雲レーダー</a> <select id="radarview" aria-label="雨雲レーダーの範囲" class="noprint"><option value="9">選んだ空港の周辺</option><option value="7" selected>空港を中心に広域</option><option value="5">日本全体</option></select><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/nowc/"><img alt="雨雲レーダー" hidden></a><p class="sub">出典: 気象庁ホームページの降水ナウキャストを、地理院タイル(淡色地図)に重ねて作成。色は降水の強さ(mm/h)。赤い点は選んだ空港。</p><div class="legend" id="radarlegend"></div></figure>
   <figure data-fig="sat"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/mscweb/data/himawari/sat_img.php">衛星画像(日本域・赤外)</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/mscweb/data/himawari/sat_img.php"><img alt="衛星画像(日本域・赤外)" referrerpolicy="no-referrer" hidden></a></figure>
   <figure data-fig="satvis"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/mscweb/data/himawari/sat_img.php">衛星画像(日本域・可視)</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/mscweb/data/himawari/sat_img.php"><img alt="衛星画像(日本域・可視)" referrerpolicy="no-referrer" hidden></a></figure>
   <figure data-fig="satwv"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/mscweb/data/himawari/sat_img.php">衛星画像(日本域・水蒸気)</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/mscweb/data/himawari/sat_img.php"><img alt="衛星画像(日本域・水蒸気)" referrerpolicy="no-referrer" hidden></a></figure>
@@ -248,7 +249,7 @@ figure .pic[hidden]{display:none}
   <summary>更新の履歴</summary>
   <p class="sub">2027年1月2日</p>
   <ul>
-    <li>衛星画像・地上天気図・三十分大気解析を、過去から再生できるようにしました。地上天気図は24・48時間後の予想まで続けて見られます。</li>
+    <li>衛星画像・地上天気図・三十分大気解析を、過去から再生できるようにしました。雨雲レーダーを追加しました。地上天気図は24・48時間後の予想まで続けて見られます。</li>
     <li>下層悪天予想図を、3・6・9時間後の順に再生できるようにしました。</li>
     <li>一部の高層天気図に、色を付けて見るボタンを付けました(原本はそのまま残ります)。</li>
     <li>経路の断面図へのリンクを付けました。</li>
@@ -826,6 +827,12 @@ const HELP={
   "[GW]は強風、[SW]は暴風、[TW]は台風、FOG[W]は濃霧の海上警報。",
   "前線の近くは雲、降水、風の急変に注意。"
  ],
+ "radar": [
+  "色が寒色から暖色になるほど、雨や雪が強い。色のない所は降っていないか、レーダーで捉えにくい弱い降水。",
+  "再生すると、過去3時間の動きと、1時間先までの予想を見られる。",
+  "予想は、今の動きをのばしたもの。急に発生・発達する雨雲は反映しきれない。",
+  "雲、霧、視程は分からない。衛星画像と実況でも確認する。"
+ ],
  "sat": [
   "赤外画像は、白いほど雲の頂が高く冷たい。",
   "白く丸い塊は、発達した積乱雲の可能性がある。",
@@ -953,7 +960,59 @@ function himawari(band){   // ファイル名は時刻(UTC)だけで毎日上書
   return newest([0,1,2,3,4,5].map(i=>{ const d=new Date(now-i*600000);
     return "mscweb/data/himawari/img/jpn/jpn_"+band+"_"+String(d.getUTCHours()).padStart(2,"0")+String(d.getUTCMinutes()).padStart(2,"0")+".jpg"; }));
 }
+// 雨雲レーダー: 地図の上に気象庁のタイルを重ねて1枚の図にする
+const NOWC="https://www.jma.go.jp/bosai/jmatile/data/nowc/";
+const radarView=document.getElementById("radarview");
+const tileCache=new Map();
+function tile(url,keep){
+  if(keep&&tileCache.has(url)) return tileCache.get(url);
+  const p=new Promise((ok,ng)=>{ const i=new Image(); i.crossOrigin="anonymous"; i.onload=()=>ok(i); i.onerror=()=>{ tileCache.delete(url); ng(new Error("tile")); }; i.src=url; });
+  if(keep) tileCache.set(url,p);
+  return p;
+}
+const stamp12=s=>Date.UTC(+s.slice(0,4),s.slice(4,6)-1,+s.slice(6,8),+s.slice(8,10),+s.slice(10,12));
+async function radarTimes(n){
+  const r=await fetch(NOWC+"targetTimes_"+n+".json",{cache:"no-cache"});
+  if(!r.ok) throw new Error(r.status);
+  return (await r.json()).filter(x=>x.elements.includes("hrpns")).sort((a,b)=>a.validtime<b.validtime?-1:1);
+}
+async function radarImage(time){
+  const z=+radarView.value, SIZE=800;
+  const [,,lat,lon]=z===5?[0,0,36,137]:AIRPORTS.find(a=>a[0]===sel.value);
+  const world=zoom=>{ const k=256*2**zoom; return [(lon+180)/360*k, (1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*k]; };
+  const c=document.createElement("canvas"); c.width=c.height=SIZE; const x=c.getContext("2d");
+  x.fillStyle="#fff"; x.fillRect(0,0,SIZE,SIZE);
+  // scale は、タイル1枚を図の上で何倍にするか
+  const layer=async(zoom,scale,url,keep)=>{
+    const [cx,cy]=world(zoom), span=SIZE/scale, x0=cx-span/2, y0=cy-span/2, jobs=[];
+    for(let tx=Math.floor(x0/256);tx*256<x0+span;tx++) for(let ty=Math.floor(y0/256);ty*256<y0+span;ty++)
+      jobs.push(tile(url(zoom,tx,ty),keep).then(i=>[i,(tx*256-x0)*scale,(ty*256-y0)*scale,256*scale],()=>null));
+    return (await Promise.all(jobs)).filter(Boolean);
+  };
+  const map=await layer(z,1,(a,b,d)=>"https://cyberjapandata.gsi.go.jp/xyz/pale/"+a+"/"+b+"/"+d+".png",true);
+  // 雨雲のタイルは偶数の縮尺だけなので、1段粗いものを2倍にする
+  const rain=await layer(z-1,2,(a,b,d)=>NOWC+time.basetime+"/none/"+time.validtime+"/surf/hrpns/"+a+"/"+b+"/"+d+".png",false);
+  if(!rain.length) throw new Error("none");
+  for(const [i,px,py,s] of map) x.drawImage(i,px,py,s,s);
+  x.imageSmoothingEnabled=false; x.globalAlpha=0.75;
+  for(const [i,px,py,s] of rain) x.drawImage(i,px,py,s,s);
+  x.globalAlpha=1;
+  if(z!==5){ x.beginPath(); x.arc(SIZE/2,SIZE/2,6,0,7); x.fillStyle="#e00"; x.fill(); x.lineWidth=2; x.strokeStyle="#fff"; x.stroke(); }
+  return c.toDataURL("image/png");
+}
+async function radarFrames(){
+  const [past,ahead]=await Promise.all([radarTimes("N1"),radarTimes("N2")]);
+  const every10=t=>t.validtime.slice(11,12)==="0";   // 10分ごと
+  const list=[...past.filter(every10).map(t=>({t})), ...ahead.filter(every10).map(t=>({t,kind:"【予想】"}))];
+  const out=[];
+  for(const f of list){ try{ out.push({t:stamp12(f.t.validtime),kind:f.kind,url:await radarImage(f.t)}); }catch(e){} }   // 取れないコマは飛ばす
+  return out;
+}
 const FIGS={
+  radar:async()=>{
+    const past=await radarTimes("N1"), now=past[past.length-1];
+    return {src:await radarImage(now), time:stamp12(now.validtime), word:"雨雲の時刻: "};
+  },
   sat:()=>himawari("b13"),
   satvis:()=>himawari("b03"),
   satwv:()=>himawari("b08"),
@@ -980,7 +1039,7 @@ async function show(key){
     await img.decode(); img.hidden=false;
     const hours=Math.floor((Date.now()-info.time)/3600000);
     f.dataset.ver=info.label||"";
-    note.textContent=(info.label||"")+(info.time?"ファイル更新: "+jst(info.time)+(hours>=12?"(約"+hours+"時間前。最新かどうか元のページで確認)":""):"更新時刻は不明です");
+    note.textContent=(info.label||"")+(info.time?(info.word||"ファイル更新: ")+jst(info.time)+(hours>=12?"(約"+hours+"時間前。最新かどうか元のページで確認)":""):"更新時刻は不明です");
     note.classList.toggle("old",!info.time||hours>=12);
     f.classList.toggle("stale",!info.time||hours>=12);
   }catch(e){
@@ -1120,8 +1179,8 @@ async function lowFrames(){   // 対象の時刻は図の VALID TIME に書か�
   return ok.filter(x=>latest-x.f.time<2*3600000)   // 発表が古いものは混ぜない
     .map(x=>({label:"【予想】"+x.n+"時間後(対象の時刻は図の VALID TIME)",url:full(x.f.path)+"?v="+x.f.time}));
 }
-const FRAMES={sat:r=>satFrames("b13",r),satvis:r=>satFrames("b03",r),satwv:r=>satFrames("b08",r),maiji:maijiFrames,asas:asasFrames,low:lowFrames};
-const PLAY={asas:"▶ 過去から予想まで再生",low:"▶ 3→6→9時間後を再生"};
+const FRAMES={sat:r=>satFrames("b13",r),satvis:r=>satFrames("b03",r),satwv:r=>satFrames("b08",r),maiji:maijiFrames,asas:asasFrames,low:lowFrames,radar:radarFrames};
+const PLAY={radar:"▶ 過去3時間から1時間先まで再生",asas:"▶ 過去から予想まで再生",low:"▶ 3→6→9時間後を再生"};
 const players=[];
 const el=(tag,props)=>Object.assign(document.createElement(tag),props);
 for(const [key,frames] of Object.entries(FRAMES)){
@@ -1168,6 +1227,13 @@ for(const [key,frames] of Object.entries(FRAMES)){
 const stopPlayers=()=>{ for(const p of players) p.stop(); };
 addEventListener("beforeprint",stopPlayers);
 fl.addEventListener("change",()=>players.find(p=>p.key==="maiji").stop());
+if(state.radar) radarView.value=state.radar;
+const redrawRadar=()=>{ players.find(p=>p.key==="radar").stop(); blank("radar"); loading=show("radar"); };
+radarView.addEventListener("change",()=>{ state.radar=radarView.value; save(); redrawRadar(); });
+sel.addEventListener("change",redrawRadar);
+for(const [color,text] of [["#f2f2ff","1未満"],["#a0d2ff","1〜5"],["#218cff","5〜10"],["#0041ff","10〜20"],["#faf500","20〜30"],["#ff9900","30〜50"],["#ff2800","50〜80"],["#b40068","80以上"]]){
+  const s=document.createElement("span"), i=document.createElement("i"); i.style.background=color; s.append(i,text); document.getElementById("radarlegend").append(s);
+}
 ft.addEventListener("change",()=>players.find(p=>p.key==="low").stop());
 
 // ---- 白黒図の色付け ----
