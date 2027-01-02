@@ -121,6 +121,7 @@ figure .pic[hidden]{display:none}
   <nav id="favs" aria-label="よく使う空港" hidden></nav>
   <nav id="jump" hidden></nav>
 </div>
+<p class="noprint" id="aip" hidden><a target="_blank" rel="noopener noreferrer" id="aiplink"></a> <span class="sub">SWIM portalへのリンクです。開けるのはSWIMに登録してログインしている人だけです。開けないときは、<a target="_blank" rel="noopener noreferrer" href="https://top.swim.mlit.go.jp/swim/">SWIM portal</a>にログインし、「AIP閲覧サービス」を一度開いてから、もう一度押してください。</span></p>
 <h1>気象資料まとめ</h1>
 <p class="sub">これは試作版です。運航の判断は、必ず公式の最新情報で確認してください。</p>
 <p class="noprint"><a class="go" href="route.html">経路の断面図へ →</a></p>
@@ -223,6 +224,13 @@ figure .pic[hidden]{display:none}
   <figure data-fig="aerodrome"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_ajpn_cmnt_aerodrome.html">航空気象解説報(飛行場)</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_ajpn_cmnt_aerodrome.html"><img alt="航空気象解説報(飛行場)" referrerpolicy="no-referrer" hidden></a></figure>
   <figure data-fig="fxjp"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/awfo_fxjp106/awfo_fxjp106.html">国内航空路予想断面図</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/awfo_fxjp106/awfo_fxjp106.html"><img alt="国内航空路予想断面図" referrerpolicy="no-referrer" hidden></a></figure>
 </details>
+<details data-id="flights" open>
+  <summary>近くの空港の発着情報</summary>
+  <p class="sub" id="flnote"></p>
+  <ul id="fllist"></ul>
+  <ul><li><a id="fr24" target="_blank" rel="noopener noreferrer" href="https://www.flightradar24.com/">いま飛んでいる機体の地図(Flightradar24)</a></li></ul>
+  <p class="sub">どれも外部のページが開きます。参考用です。運航の判断には使わないでください。</p>
+</details>
 <details data-id="links">
   <summary>補足・参考リンク</summary>
   <p class="sub">次のAIRAC日(計算値。SWIMポータルで確認してください): <b id="airac"></b></p>
@@ -253,6 +261,7 @@ figure .pic[hidden]{display:none}
     <li>下層悪天予想図を、3・6・9時間後の順に再生できるようにしました。</li>
     <li>一部の高層天気図に、色を付けて見るボタンを付けました(原本はそのまま残ります)。</li>
     <li>経路の断面図へのリンクを付けました。</li>
+    <li>選んだ空港のAIPを開くリンク(SWIMの利用者向け)と、近くの空港の発着情報へのリンクを追加しました。</li>
   </ul>
   <p class="sub">2026年12月23日</p>
   <ul>
@@ -480,7 +489,7 @@ function hm(ms){
 
 <script>
 const KEY="wxpage.v1", sel=document.getElementById("ap"), box=document.getElementById("groups");
-const initialOrder=[...box.children].map(e=>e.dataset.id), initialOpen={metar:true,notam:true,now:true,upper:false,forecast:false,airspace:true,links:false,sky:false};
+const initialOrder=[...box.children].map(e=>e.dataset.id), initialOpen={metar:true,notam:true,now:true,upper:false,forecast:false,airspace:true,flights:true,links:false,sky:false};
 let bulk=false;
 let state={};
 try{ state=JSON.parse(localStorage.getItem(KEY))||{}; }catch(e){}
@@ -638,6 +647,47 @@ function showNotam(){
 }
 window.addEventListener("beforeprint",()=>{ for(const d of document.querySelectorAll("#ntlist details")) d.open=true; });
 
+// AIP(SWIM)に飛行場の欄がある空港。2026-12-24発効版の AD 2 の目次から
+const AIP_AD2=new Set("RORA RJOE RJSK RJDA RJKA RJSA RJEC RJCA RJFA RJTA RJCJ RJTF RJGG RJFE RJNF RJFF RJSF ROTM RJNG RJTH RJSH RJCH RJNH RJSI RORH RJOA RJOF RJAH RORE RJDB RJTJ ROIG RJOI RJOW RJAW RJOC RODN RJFK RJDK RJFY RJBB RJAK RJSU ROKR RJKI RJTK RORK RJFR RJBE RJOK RJBK RJNK RJAZ RJFT ROKJ RJCK RJAF RJST RJOM RJCM RJDM RJOH ROMD RJAM RJSM RJTQ ROMY RJFM RJEB RJFU RJNA ROAH RJCN RJBD RJAA RJCC RJSN RJAN RJNW RJFN RJCB RJSR RJFO RJDO RJOB RJNO RJKB RJEO RJSO RJDU RJOO RJTO RJOZ RJCR RJER RJSD RJFS RJCO RJSS RJTL RORS RJNY RJNS RJSY RJTC RJBT RJOT RJFG RORT RJTE RJCT RJKN RJOS RJTT RJOR RJNT RJFZ RJDT RJTU RJCW RJFC RJSC RJDC RJOY RJTY ROYN RORY".split(" "));
+// 今有効なAIRACの版のURL(28日ごと)。日付は UTC
+function showAip(here){
+  const p=document.getElementById("aip"); p.hidden=!AIP_AD2.has(here[0]);
+  const base=Date.UTC(2026,10,26), d=new Date(base+Math.floor((Date.now()-base)/2419200000)*2419200000);
+  const ymd=d.toISOString().slice(0,10).replace(/-/g,""), a=document.getElementById("aiplink");
+  a.href="https://web.swim.mlit.go.jp/f2eapr/AIP/html/"+ymd+"/eAIP/"+ymd+"/pdf/JP-AD-2-"+here[0]+"-en-JP.pdf";
+  a.textContent=here[1]+" "+here[0]+" のAIPを開く("+(d.getUTCMonth()+1)+"月"+d.getUTCDate()+"日発効版)";
+}
+
+// 空港の公式の発着ページ(2027-01-02 に開いて確認)。2番目が0のものは時刻表などの案内で、当日の運航状況の一覧ではない
+const FLIGHTS={
+  RJOA:["https://www.hij.airport.jp/flight/flight_dd.html",1], RJOB:["https://www.okayama-airport.org/flight",1],
+  RJOC:["https://www.izumo-airport.co.jp/flight/today-flight",0], RJOH:["https://www.yonago-air.com/",0],
+  RJOR:["https://www.ttj-ap-bld.co.jp/flight",1], RJOW:["https://hagiiwami.jp/flights/",0],
+  RJNO:["https://www.oki-airport.jp/flight",0], RJOI:["https://www.iwakuni-airport.jp/",0],
+  RJDC:["https://www.yamaguchiube-airport.jp/flight/",0], RJOT:["https://www.takamatsu-airport.com/flight-info.php",1],
+  RJOS:["https://www.tokushima-airport.co.jp/flight/",0], RJOM:["https://www.matsuyama-airport.co.jp/flight/timetable.html",1],
+  RJOK:["https://www.kochiap.co.jp/flight/",0], RJFF:["https://www.fukuoka-airport.jp/flight/",1],
+  RJFR:["https://www.kitakyu-air.jp/rev-boarding/today-flight.php",1], RJFS:["https://www.pref.saga.lg.jp/airport/list01000.html",0],
+  RJFU:["https://nagasaki-airport.jp/flight/all_flight/",1], RJFT:["https://www.kumamoto-airport.co.jp/flight-dom/",1],
+  RJFO:["https://www.oita-airport.jp/flight/",1], RJFM:["https://www.miyazaki-airport.co.jp/flight",1],
+  RJFK:["https://www.koj-ab.co.jp/flight/today-dom-departure.html",1], RJDT:["https://tsushima-airport.co.jp/",1],
+  RJFE:["https://www.fukuekuko.jp/",0], RJDA:["https://www.pref.kumamoto.jp/soshiki/113/1369.html",0],
+  RJKA:["https://amami-airport.co.jp/flight/today",1], ROAH:["https://www.naha-airport.co.jp/flight/today",1]
+};
+function showFlights(here){
+  const near=Object.keys(FLIGHTS).filter(airport).map(c=>[airport(c),km(here,airport(c))])
+    .filter(x=>x[1]<=300).sort((p,q)=>p[1]-q[1]).slice(0,4);
+  document.getElementById("flnote").textContent=near.length?here[1]+"から近い順です(直線距離)。"
+    :here[1]+"の周辺は、まだ用意していません(今は中国・四国・九州などの空港だけです)。";
+  document.getElementById("fllist").replaceChildren(...near.map(([a,d])=>{
+    const li=document.createElement("li"), link=document.createElement("a"), [url,live]=FLIGHTS[a[0]];
+    link.target="_blank"; link.rel="noopener noreferrer"; link.href=url;
+    link.textContent=a[1]+" "+a[0]+(live?" の出発・到着":" の時刻表・運航案内")+(a===here?"":"(約"+d+"km)");
+    li.append(link); return li;
+  }));
+  document.getElementById("fr24").href="https://www.flightradar24.com/"+here[2].toFixed(2)+","+here[3].toFixed(2)+"/9";
+}
+
 function render(){
   const [,name,lat,lon]=AIRPORTS.find(a=>a[0]===sel.value);
   const j=new Date(Date.now()+9*3600000), y=j.getUTCFullYear(), m=j.getUTCMonth()+1, d=j.getUTCDate();
@@ -653,6 +703,7 @@ function render(){
   document.getElementById("metarnote").textContent=msg;
   showWx(); showNotam();
   for(const b of document.getElementById("favs").children) b.setAttribute("aria-pressed",b.textContent===name);
+  showAip(here); showFlights(here);
   // AIRAC は28日ごと。基準: 2026年11月26日
   const base=Date.UTC(2026,10,26), today=Date.UTC(y,m-1,d);
   const next=new Date(base+(Math.floor((today-base)/2419200000)+1)*2419200000);
