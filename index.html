@@ -113,6 +113,7 @@ figure .pic[hidden]{display:none}
 }
 /* 上のタブで選んだ明るさ。印刷はいつも白なので、画面だけに効かせる */
 .go+.go{margin-top:8px}
+.ntq{width:100%;min-height:40px;font:inherit;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:4px 10px;margin:8px 0}
 @media screen{
 :root[data-theme=light]{--bg:#f6f6f3;--card:#fff;--ink:#1d2420;--sub:#59635d;--line:#d8dcd7;--accent:#1f6b4f;color-scheme:light}
 :root[data-theme=dark]{--bg:#141715;--card:#1e2320;--ink:#e8ebe8;--sub:#a3ada6;--line:#333a35;--accent:#7fd0ac;color-scheme:dark}
@@ -191,9 +192,9 @@ figure .pic[hidden]{display:none}
 <details data-id="notam" open>
   <summary>ノータム</summary>
   <p class="sub" id="ntstat">読み込み中…</p>
-  <p class="sub">METAR・TAFで追加した空港があれば、その空港の分を出します。</p>
+  <p class="sub">METAR・TAFで追加した空港があれば、その空港の分を出します。その下に、RJJJ(福岡FIR。全国の空域・航空路など)の分などを出します。</p>
   <div id="ntlist"></div>
-  <p class="sub">出典: 航空局 SWIM デジタルノータムリクエストサービスから自動取得。最新でない場合があります。このページは国の公式ページではありません。空港を指定して取得した分だけで、飛行情報区(RJJJ)全体のノータムは含みません。運航の判断は公式の情報で確認してください。</p>
+  <p class="sub">出典: 航空局 SWIM デジタルノータムリクエストサービスから自動取得。最新でない場合があります。このページは国の公式ページではありません。空港の分と、飛行情報区(RJJJ)の分を取得しています。これですべてとは限りません。運航の判断は公式の情報で確認してください。</p>
 </details>
 <details data-id="now" open>
   <summary>今の天気</summary>
@@ -284,6 +285,7 @@ figure .pic[hidden]{display:none}
     <li>選んだ空港のAIPを開くリンク(SWIMの利用者向け)と、近くの空港の発着情報へのリンクを追加しました。</li>
     <li>ノータムを地図で見る「ノータムマップ」を追加しました。</li>
     <li>画面の明るさを、自動・ホワイト・ダークから選べるようにしました。</li>
+    <li>ノータムに、RJJJ(全国の空域・航空路など)の分を足しました。</li>
   </ul>
   <p class="sub">2026年12月23日</p>
   <ul>
@@ -656,18 +658,43 @@ function showNotam(){
       p.textContent=covered?"取得した中には、この空港のノータムがありません。出ていないことの確認にはなりません。":"この空港は取得の対象外です。";
       d.append(p);
     }
-    for(const n of items){
-      const item=document.createElement("div"); item.className="ntitem";
-      const title=document.createElement("b"), when=document.createElement("p"), text=document.createElement("pre"); when.className="sub";
-      title.textContent=n.id+" "+(n.on?"期間中":"予定");
-      when.textContent=ntTime(n.start)+" ～ "+ntTime(n.end)+"(日本時間)"+(n.schedule?" / 時間帯(UTC): "+n.schedule:"")+(n.lower||n.upper?" / 高度: "+(n.lower||"")+" ～ "+(n.upper||""):"");
-      text.textContent=n.text;
-      item.append(title,when,text); d.append(item);
-    }
+    for(const n of items) d.append(ntItem(n));
     box.append(d);
   }
+  showNotamExtra(box,closed);
 }
-window.addEventListener("beforeprint",()=>{ for(const d of document.querySelectorAll("#ntlist details")) d.open=true; });
+function ntItem(n){
+  const item=document.createElement("div"); item.className="ntitem";
+  const title=document.createElement("b"), when=document.createElement("p"), text=document.createElement("pre"); when.className="sub";
+  title.textContent=n.id+" "+(n.on?"期間中":"予定");
+  when.textContent=ntTime(n.start)+" ～ "+ntTime(n.end)+"(日本時間)"+(n.schedule?" / 時間帯(UTC): "+n.schedule:"")+(n.lower||n.upper?" / 高度: "+(n.lower||"")+" ～ "+(n.upper||""):"");
+  text.textContent=n.text;
+  item.append(title,when,text); return item;
+}
+// 空港の一覧に無い地点略号の分。件数が多いので、閉じた欄にして、言葉で絞れるようにする
+const NT_EXTRA={RJJJ:"福岡FIR(全国の空域・航空路など)",RJTI:"東京ヘリポート",RJBM:"",RJDR:""};
+var ntWord="";
+function showNotamExtra(box,closed){
+  const now=Date.now();
+  for(const [code,name] of Object.entries(NT_EXTRA)){
+    const items=(notam.notam[code]||[]).filter(n=>ntMs(n.end)===null||ntMs(n.end)>now)
+      .map(n=>({...n,on:ntMs(n.start)===null||ntMs(n.start)<=now}))
+      .sort((a,b)=>(b.on-a.on)||String(a.start).localeCompare(String(b.start)));
+    if(!items.length) continue;
+    const d=document.createElement("details"), s=document.createElement("summary"); d.className="nt extra"; d.dataset.ap=code;
+    s.textContent=(name?name+" ":"")+code+": "+items.length+"件(期間中"+items.filter(n=>n.on).length+"件)";
+    d.append(s); d.open=!!closed.get(code);
+    const list=document.createElement("div"), els=items.map(ntItem);
+    if(code==="RJJJ"){
+      const q=document.createElement("input"); q.type="search"; q.value=ntWord; q.className="ntq noprint";
+      q.placeholder="言葉で絞る(例: Y28、FUKUOKA、GPS)"; q.setAttribute("aria-label","RJJJのノータムを言葉で絞る");
+      const find=()=>{ const w=(ntWord=q.value).trim().toUpperCase(); els.forEach((el,i)=>el.hidden=!!w&&!(items[i].id+" "+items[i].text).toUpperCase().includes(w)); };
+      q.oninput=find; d.append(q); find();
+    }
+    list.append(...els); d.append(list); box.append(d);
+  }
+}
+window.addEventListener("beforeprint",()=>{ for(const d of document.querySelectorAll("#ntlist details:not(.extra)")) d.open=true; });
 
 // AIP(SWIM)に飛行場の欄がある空港。2026-12-24発効版の AD 2 の目次から
 const AIP_AD2=new Set("RORA RJOE RJSK RJDA RJKA RJSA RJEC RJCA RJFA RJTA RJCJ RJTF RJGG RJFE RJNF RJFF RJSF ROTM RJNG RJTH RJSH RJCH RJNH RJSI RORH RJOA RJOF RJAH RORE RJDB RJTJ ROIG RJOI RJOW RJAW RJOC RODN RJFK RJDK RJFY RJBB RJAK RJSU ROKR RJKI RJTK RORK RJFR RJBE RJOK RJBK RJNK RJAZ RJFT ROKJ RJCK RJAF RJST RJOM RJCM RJDM RJOH ROMD RJAM RJSM RJTQ ROMY RJFM RJEB RJFU RJNA ROAH RJCN RJBD RJAA RJCC RJSN RJAN RJNW RJFN RJCB RJSR RJFO RJDO RJOB RJNO RJKB RJEO RJSO RJDU RJOO RJTO RJOZ RJCR RJER RJSD RJFS RJCO RJSS RJTL RORS RJNY RJNS RJSY RJTC RJBT RJOT RJFG RORT RJTE RJCT RJKN RJOS RJTT RJOR RJNT RJFZ RJDT RJTU RJCW RJFC RJSC RJDC RJOY RJTY ROYN RORY".split(" "));
