@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>気象資料まとめ</title>
+<script>try{const t=localStorage.getItem("wxpage.theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
 <style>
 :root{--bg:#f6f6f3;--card:#fff;--ink:#1d2420;--sub:#59635d;--line:#d8dcd7;--accent:#1f6b4f}
 @media (prefers-color-scheme:dark){:root{--bg:#141715;--card:#1e2320;--ink:#e8ebe8;--sub:#a3ada6;--line:#333a35;--accent:#7fd0ac}}
@@ -110,10 +111,29 @@ figure .pic[hidden]{display:none}
   dl{grid-template-columns:repeat(5,minmax(0,1fr))}
   #memobox.empty{display:none}
 }
+/* 上のタブで選んだ明るさ。印刷はいつも白なので、画面だけに効かせる */
+.go+.go{margin-top:8px}
+@media screen{
+:root[data-theme=light]{--bg:#f6f6f3;--card:#fff;--ink:#1d2420;--sub:#59635d;--line:#d8dcd7;--accent:#1f6b4f;color-scheme:light}
+:root[data-theme=dark]{--bg:#141715;--card:#1e2320;--ink:#e8ebe8;--sub:#a3ada6;--line:#333a35;--accent:#7fd0ac;color-scheme:dark}
+}
+.theme{display:flex;justify-content:flex-end;padding-top:8px}
+.theme button{min-height:36px;margin:0;padding:2px 12px;font:inherit;font-size:.85rem;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:0}
+.theme button:first-child{border-radius:8px 0 0 8px}.theme button:last-child{border-radius:0 8px 8px 0}
+.theme button[aria-pressed=true]{background:var(--accent);color:var(--bg);font-weight:700}
+@media print{.theme{display:none!important}}
 </style>
 </head>
 <body>
 <main>
+<div class="theme" role="group" aria-label="画面の明るさ"><button type="button" data-t="">自動</button><button type="button" data-t="light">ホワイト</button><button type="button" data-t="dark">ダーク</button></div>
+<script>
+(()=>{ const root=document.documentElement, all=[...document.querySelectorAll(".theme button")];
+  const show=()=>all.forEach(b=>b.setAttribute("aria-pressed",b.dataset.t===(root.dataset.theme||"")));
+  all.forEach(b=>b.onclick=()=>{ const t=b.dataset.t; if(t) root.dataset.theme=t; else delete root.dataset.theme;
+    try{ localStorage.setItem("wxpage.theme",t); }catch(e){} show(); });
+  show(); })();
+</script>
 <div class="bar">
   <label for="ap">空港</label><select id="ap"></select>
   <button id="bulk" type="button" aria-pressed="false">一括閲覧</button>
@@ -263,6 +283,7 @@ figure .pic[hidden]{display:none}
     <li>経路の断面図へのリンクを付けました。</li>
     <li>選んだ空港のAIPを開くリンク(SWIMの利用者向け)と、近くの空港の発着情報へのリンクを追加しました。</li>
     <li>ノータムを地図で見る「ノータムマップ」を追加しました。</li>
+    <li>画面の明るさを、自動・ホワイト・ダークから選べるようにしました。</li>
   </ul>
   <p class="sub">2026年12月23日</p>
   <ul>

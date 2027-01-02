@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ノータムマップ(試作版)</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<script>try{const t=localStorage.getItem("wxpage.theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
 <style>
 :root{--bg:#f6f6f3;--card:#fff;--ink:#1d2420;--sub:#59635d;--line:#d8dcd7;--accent:#1f6b4f;--warn:#b3261e}
 @media (prefers-color-scheme:dark){:root{--bg:#141715;--card:#1e2320;--ink:#e8ebe8;--sub:#a3ada6;--line:#333a35;--accent:#7fd0ac;--warn:#ff9d94}}
@@ -26,10 +27,28 @@ label.chk i{width:.9em;height:.9em;border-radius:50%}
 .pop div{border-top:1px solid #ccc;padding:6px 0}
 .pop p{margin:0;font-size:.8rem}
 .pop pre{margin:4px 0 0;white-space:pre-wrap;word-break:break-word;font-size:.75rem}
+/* 上のタブで選んだ明るさ。印刷はいつも白なので、画面だけに効かせる */
+@media screen{
+:root[data-theme=light]{--bg:#f6f6f3;--card:#fff;--ink:#1d2420;--sub:#59635d;--line:#d8dcd7;--accent:#1f6b4f;--warn:#b3261e;color-scheme:light}
+:root[data-theme=dark]{--bg:#141715;--card:#1e2320;--ink:#e8ebe8;--sub:#a3ada6;--line:#333a35;--accent:#7fd0ac;--warn:#ff9d94;color-scheme:dark}
+}
+.theme{display:flex;justify-content:flex-end;padding-top:8px}
+.theme button{min-height:36px;margin:0;padding:2px 12px;font:inherit;font-size:.85rem;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:0}
+.theme button:first-child{border-radius:8px 0 0 8px}.theme button:last-child{border-radius:0 8px 8px 0}
+.theme button[aria-pressed=true]{background:var(--accent);color:var(--bg);font-weight:700}
+@media print{.theme{display:none!important}}
 </style>
 </head>
 <body>
 <main>
+<div class="theme" role="group" aria-label="画面の明るさ"><button type="button" data-t="">自動</button><button type="button" data-t="light">ホワイト</button><button type="button" data-t="dark">ダーク</button></div>
+<script>
+(()=>{ const root=document.documentElement, all=[...document.querySelectorAll(".theme button")];
+  const show=()=>all.forEach(b=>b.setAttribute("aria-pressed",b.dataset.t===(root.dataset.theme||"")));
+  all.forEach(b=>b.onclick=()=>{ const t=b.dataset.t; if(t) root.dataset.theme=t; else delete root.dataset.theme;
+    try{ localStorage.setItem("wxpage.theme",t); }catch(e){} show(); });
+  show(); })();
+</script>
 <p><a href="index.html">← 気象資料まとめ</a>　<a href="route.html">経路の断面図 →</a></p>
 <h1>ノータムマップ(試作版)</h1>
 <p class="sub">運航の判断には使わないでください。必ず公式の最新のノータムを確認してください。地図に何もない所でも、ノータムがないことの確認にはなりません。</p>
