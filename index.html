@@ -312,6 +312,7 @@ figure .pic[hidden]{display:none}
     <li>経路の断面図のページで、経路の近くのノータムを見られるようにしました。</li>
     <li>「IFR向けの資料」の欄を足し、経路の断面図に、着氷に注意する所の目安を色で出すようにしました。</li>
     <li>METAR・TAF・ノータムの略語に日本語の意味を出すボタンと、経路を保存するボタンを足しました。</li>
+    <li>高層天気図と予想図の「色を付ける」で、陸と海も色分けするようにしました。</li>
   </ul>
   <p class="sub">2026年12月23日</p>
   <ul>
@@ -1412,7 +1413,38 @@ function hatched({b,W,H},mask,colorAt){   // 等間隔の縦線(12px間隔)
   for(let X=0;X<W;X++){ let last=-1; for(let Y=0;Y<H;Y++){ if(!m[Y*W+X]) continue; if(last>=0&&Y-last>1&&Y-last<=24) for(let y=last+1;y<Y;y++) m[y*W+X]=1; last=Y; } }
   for(let y=0;y<H;y++){ mask.fillStyle=colorAt(y/H); for(let X=0,s=-1;X<=W;X++){ const on=X<W&&m[y*W+X]; if(on&&s<0)s=X; if(!on&&s>=0){ mask.fillRect(s,y,X-s,1); s=-1; } } }
 }
+// 陸と海: 図は北極を中心にした投影(ポーラーステレオ)。面ごとに [枠の左,上,右,下, 北極のx,y, 縮尺]。幅1800の図での画素
+const UPPER_PANELS=[[48,106,1749,1266,1210,-317,1939],[48,1351,1749,2511,1210,929,1939]];
+const FXFE_PANELS=[0,858].flatMap(dx=>[[82+dx,17,913+dx,658,646+dx,-379.5,1442],[82+dx,702,913+dx,1343,646+dx,306,1442]]);
+const PANELS={
+  aupq35:UPPER_PANELS, aupq78:UPPER_PANELS,
+  axfe578:[[157,32,1745,1256,1228,-702,2710],[157,1342,1745,2566,1229,608,2710]],
+  fxfe502:FXFE_PANELS, fxfe5782:FXFE_PANELS,
+  fxjp854:[0,886].flatMap(dx=>[[19+dx,106,892+dx,978,655+dx,-627,2214],[19+dx,1062,892+dx,1934,655+dx,330,2214]])
+};
+let landLoading=null;
+const loadLand=()=>window.LAND?Promise.resolve():landLoading||(landLoading=new Promise((ok,ng)=>{
+  const t=document.createElement("script"); t.src="land.js"; t.onload=ok; t.onerror=()=>{ landLoading=null; t.remove(); ng(); }; document.head.append(t);
+}));
+function landAndSea(m,key,W){
+  const s=W/1800;
+  for(const [x0,y0,x1,y1,px,py,k] of PANELS[key]){
+    m.save(); m.beginPath(); m.rect(x0*s,y0*s,(x1-x0)*s,(y1-y0)*s); m.clip();
+    m.fillStyle="#d6eafa"; m.fill();
+    m.beginPath();
+    for(const ring of window.LAND){
+      for(let i=0;i<ring.length;i+=2){
+        const r=k*Math.tan((90-ring[i+1])*Math.PI/360), t=(ring[i]-140)*Math.PI/180;
+        m[i?"lineTo":"moveTo"]((px+r*Math.sin(t))*s,(py+r*Math.cos(t))*s);
+      }
+      m.closePath();
+    }
+    m.fillStyle="#dcefc4"; m.fill("evenodd"); m.restore();
+  }
+}
 const TINTS={
+  aupq35:{legend:[]},
+  fxjp854:{legend:[]},
   aupq78:{legend:[["#7ed67e","点の所: 湿っている(T-Td が3℃未満)。雲の目安"]], paint:(src,m)=>{ m.fillStyle="#7ed67e"; dotted(src,m); }},
   axfe578:{legend:[["#ffe066","上の図の縦線: 渦度が正"],["#ffab66","下の図の縦線: 上昇流(700hPa)"]], paint:(src,m)=>hatched(src,m,y=>y<0.5?"#ffe066":"#ffab66")},
   fxfe502:{legend:[["#ffe066","上の図の縦線: 渦度が正(500hPa)"]], paint:(src,m)=>hatched(src,m,y=>y<0.5?"#ffe066":"transparent")},
@@ -1420,8 +1452,11 @@ const TINTS={
 };
 function tinted(img,key){
   const src=inkOf(img), over=document.createElement("canvas"); over.width=src.W; over.height=src.H;
-  TINTS[key].paint(src,over.getContext("2d"));
-  src.x.globalCompositeOperation="multiply"; src.x.globalAlpha=0.8; src.x.drawImage(over,0,0);
+  const base=document.createElement("canvas"); base.width=src.W; base.height=src.H;
+  const m=base.getContext("2d");
+  if(window.LAND) landAndSea(m,key,src.W);
+  if(TINTS[key].paint){ TINTS[key].paint(src,over.getContext("2d")); m.beginPath(); for(const [x0,y0,x1,y1] of PANELS[key]){ const s=src.W/1800; m.rect(x0*s,y0*s,(x1-x0)*s,(y1-y0)*s); } m.save(); m.clip(); m.globalAlpha=0.75; m.drawImage(over,0,0); m.restore(); }
+  src.x.globalCompositeOperation="multiply"; src.x.drawImage(base,0,0);
   return src.c;
 }
 const tints=[];
@@ -1430,7 +1465,7 @@ for(const key of Object.keys(TINTS)){
   const bar=el("div",{className:"player noprint"}), box=el("div",{className:"frames",hidden:true});
   const button=el("button",{type:"button",textContent:"色を付ける"}); button.setAttribute("aria-pressed","false");
   const legend=el("div",{className:"legend noprint",hidden:true});
-  for(const [color,text] of TINTS[key].legend){ const s=el("span",{}), i=el("i",{}); i.style.background=color; s.append(i,text); legend.append(s); }
+  for(const [color,text] of [["#dcefc4","陸"],["#d6eafa","海"],...TINTS[key].legend]){ const s=el("span",{}), i=el("i",{}); i.style.background=color; s.append(i,text); legend.append(s); }
   const note=el("p",{className:"sub noprint",hidden:true,textContent:"色は自動で付けた目安です。見落としや塗り間違いがあります。原本で確認してください。気象庁ホームページの図を加工して作成。"});
   bar.append(button); pic.before(bar,legend,note,box);
   let on=false;
@@ -1440,7 +1475,7 @@ for(const key of Object.keys(TINTS)){
     else { box.hidden=legend.hidden=note.hidden=true; box.replaceChildren(); pic.hidden=false; }
   };
   button.onclick=async()=>{
-    if(!on){ button.disabled=true; button.textContent="読み込み中…"; await loadUpper(); button.disabled=false; }
+    if(!on){ button.disabled=true; button.textContent="読み込み中…"; await loadUpper(); await loadLand().catch(()=>{}); button.disabled=false; }
     on=!on; update();
   };
   img.addEventListener("load",()=>{ if(on) setTimeout(update); });   // 図が新しくなったら塗り直す
