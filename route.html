@@ -61,6 +61,13 @@ ul.plain{padding-left:1.2em;margin:4px 0;font-size:.9rem}
 .theme button:first-child{border-radius:8px 0 0 8px}.theme button:last-child{border-radius:0 8px 8px 0}
 .theme button[aria-pressed=true]{background:var(--accent);color:var(--bg);font-weight:700}
 @media print{.theme{display:none!important}}
+#nt .ntchk{display:flex;flex-direction:row;gap:6px;align-items:center;white-space:nowrap}
+#nt .ntchk input{width:auto;min-height:0;flex:none;margin:0}
+.ntit{border-top:1px solid var(--line);padding:6px 0}
+.ntit p,.ntit pre{margin:2px 0}
+.ntit pre,.ntpop pre{white-space:pre-wrap;word-break:break-word;font-size:.75rem}
+#ntlist{max-height:480px;overflow:auto}
+.ntpop{max-height:240px;overflow:auto;min-width:220px;color:#1d2420}
 </style>
 </head>
 <body>
@@ -95,6 +102,19 @@ ul.plain{padding-left:1.2em;margin:4px 0;font-size:.9rem}
   <button id="go" class="main" type="button">断面図を作る</button>
   <p id="msg" class="sub" role="status"></p>
   <button id="demo" type="button" hidden>架空の見本データで表示を試す</button>
+</section>
+
+<section class="card" id="nt">
+  <h2>経路の近くのノータム</h2>
+  <div class="row">
+    <label>経路の左右<select id="ntw"><option value="5">5NM</option><option value="10" selected>10NM</option><option value="20">20NM</option></select></label>
+    <label>期間<select id="ntwhen"><option value="now">今有効なもの</option><option value="day" selected>今と24時間以内に始まるもの</option><option value="all">予定もすべて</option></select></label>
+    <label class="ntchk"><input type="checkbox" id="ntmap" checked>地図にも出す</label>
+  </div>
+  <p id="ntstat" class="sub" role="status">読み込み中…</p>
+  <div id="ntlist"></div>
+  <p class="sub">本文の座標から経路との距離を計算しています。読み取り間違いや漏れがありえます。高度では絞っていません。座標のないノータムは距離が分からないため、出発・到着の空港の分だけを下に出します。出ていないことの確認にはなりません。必ず公式の最新のノータムを確認してください。</p>
+  <p class="sub">出典: 航空局 SWIM デジタルノータムリクエストサービスから自動取得したものを加工しています。<a href="notam-map.html">ノータムマップですべて見る →</a></p>
 </section>
 
 <section class="card" id="out" hidden>
@@ -132,7 +152,7 @@ ul.plain{padding-left:1.2em;margin:4px 0;font-size:.9rem}
     <li>矢羽は上が北です。短い羽が5kt、長い羽が10kt、三角が50kt。</li>
     <li>地形は粗い標高データで、山頂や鉄塔、送電線、建物が抜けることがあります。</li>
     <li>上昇と降下は、毎分500ftとして線を引いています。</li>
-    <li>空域は訓練空域CS3の範囲だけを地図に出します。ほかの空域、ノータム、通報点は表示しません。</li>
+    <li>空域は訓練空域CS3の範囲だけを地図に出します。ほかの空域と通報点は表示しません。ノータムは、下の「経路の近くのノータム」の説明の範囲だけです。</li>
   </ul>
 </details>
 <p class="sub">気象データ: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>(CC BY 4.0)経由の気象庁 MSM を加工して作成。地図・標高: <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>を加工して作成。訓練空域の範囲: 地理院地図「民間訓練試験空域」(国土交通省航空局)を加工して作成。誤差を含む場合があります(2027年1月2日取得)。</p>
@@ -450,7 +470,7 @@ function render(){
     if(i<pts.length-1){const w=document.createElement("label");w.className="alt";const n=document.createElement("input");n.type="number";n.inputMode="numeric";n.step=500;n.min=500;n.max=22000;n.value=p.alt;
       n.onchange=()=>{p.alt=clampAlt(n.value);n.value=p.alt;save();if(data)draw();};w.append("↓ 次までの高度",n,"ft");li.append(w);}
     ol.append(li);});
-  save();drawMap();showSun();}
+  save();drawMap();showSun();window.ntRoute&&window.ntRoute();}
 function save(){const h=pts.map(p=>[p.code||p.lat.toFixed(4)+"_"+p.lon.toFixed(4),p.alt].join("@")).join("~")+"!"+tasv();
   try{history.replaceState(null,"","#"+h);}catch(e){}
   try{localStorage.setItem("fw-route",h);}catch(e){}}
@@ -597,6 +617,146 @@ if(window.L){map=L.map("map");layer=L.layerGroup().addTo(map);
   map.on("click",e=>{const p=check(e.latlng.lat,e.latlng.lng);p?insert(p):say("予報の範囲の外です。",1);});
 }else $("map").textContent="地図を読み込めませんでした。経由地は下の欄に緯度経度で入れてください。";
 render();fit();
+</script>
+<script>
+// 経路の近くのノータム。本文の読み取りは notam-map.html と同じ
+(()=>{
+// 本文の座標(度分秒)と図形を読み取る
+// 秒の小数は、点がある形(55.52)と、点がない形(5552)の両方がある
+const COORD=/(\d{2})(\d{2})(\d{2}(?:\.\d+|\d{2})?)([NS])\s*,?\s*(\d{3})(\d{2})(\d{2}(?:\.\d+|\d{2})?)([EW])/g;
+const sec=v=>Number(v.length===4&&!v.includes(".")?v.slice(0,2)+"."+v.slice(2):v);
+const UNIT={M:1,KM:1000,NM:1852};
+const toM=(v,u)=>Number(v)*UNIT[u];
+function shapes(text){
+  const groups=[]; let last=null;
+  for(const m of text.matchAll(COORD)){
+    const lat=(+m[1]+m[2]/60+sec(m[3])/3600)*(m[4]==="S"?-1:1), lon=(+m[5]+m[6]/60+sec(m[7])/3600)*(m[8]==="W"?-1:1);
+    if(last && /^[\s\-,~]*$/.test(text.slice(last.end,m.index))){ last.pts.push([lat,lon]); }
+    else{ last={pts:[[lat,lon]],before:text.slice(last?last.end:0,m.index),start:m.index}; groups.push(last); }
+    last.end=m.index+m[0].length;
+  }
+  return groups.map((g,i)=>{
+    const head=g.before, tail=text.slice(g.end,groups[i+1]?groups[i+1].start:text.length).slice(0,60);
+    const r=[...head.matchAll(/RADIUS\s*(?:OF\s*)?(\d+(?:\.\d+)?)\s*(KM|NM|M)\b/g)].pop()
+      ||/^\s*(?:WITH\s*)?(?:A\s*)?RADIUS\s*(?:OF\s*)?(\d+(?:\.\d+)?)\s*(KM|NM|M)\b/.exec(tail);
+    const side=[...head.matchAll(/(\d+(?:\.\d+)?)\s*(KM|NM|M)\s*(?:ON\s*)?(?:EITHER|EACH|BOTH)\s*SIDES?/g)].pop();
+    if(side && g.pts.length>1) return {type:"line",pts:g.pts,half:toM(side[1],side[2])};
+    if(r) return {type:"circle",pts:g.pts,r:toM(r[1],r[2])};
+    const closed=g.pts.length>3 && String(g.pts[0])===String(g.pts[g.pts.length-1]);
+    if(g.pts.length>2 && (closed || /BOUNDED|AREA/.test(head))) return {type:"area",pts:g.pts};
+    if(g.pts.length>1 && /LINE/.test(head)) return {type:"line",pts:g.pts};
+    return {type:"points",pts:g.pts};
+  });
+}
+
+// 本文の座標らしい所を、全部は読み取れていないか
+const partly=(text,sh)=>(text.match(/\d[NS]\s*,?\s*\d{6}/g)||[]).length>sh.reduce((k,x)=>k+x.pts.length,0);
+
+const CATS=[
+  ["act","無人機・花火・降下など",/^QW/,"#d9480f"],
+  ["res","制限・注意の空域",/^QR/,"#c2255c"],
+  ["obs","障害物・灯火",/^QO/,"#7048e8"],
+  ["ad","飛行場の施設・灯火",/^Q[MFL]/,"#1971c2"],
+  ["nav","航法・通信・手順",/^Q[CINPS]/,"#2b8a3e"],
+  ["etc","その他",/./,"#555555"]
+];
+const catOf=q=>CATS.find(c=>c[2].test(q||""));
+const ntMs=v=>{ const m=/^(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)/.exec(v||""); return m?Date.UTC(2000+ +m[1],m[2]-1,+m[3],+m[4],+m[5]):null; };
+const ntTime=v=>{ const t=ntMs(v); return t===null?(v||"不明"):jst(t/1000)+(/EST/.test(v)?"(予定)":""); };
+const EXTRA={RJJJ:"福岡FIR",RJTI:"東京ヘリポート"};
+const nameOf=c=>ap(c)?ap(c)[1]:EXTRA[c]||"";
+let items=null, fetched=0, failed=false, ntLayer=null;
+
+// 近い範囲の距離は、平面に直して計算する(単位は km)
+const segPoint=(p,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l)):0;
+  return{d:Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy),t};};
+const cross=(a,b,c,d)=>{const s=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);return s(a,b,c)*s(a,b,d)<0&&s(c,d,a)*s(c,d,b)<0;};
+const inside=(p,poly)=>{let on=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])on=!on;}return on;};
+function routeLine(){ // 経路を折れ線にする。along は出発からの距離
+  const lat0=pts.reduce((k,p)=>k+p.lat,0)/pts.length, kx=111.32*Math.cos(lat0*D), xy=(lat,lon)=>[lon*kx,lat*110.95];
+  const line=[]; let along=0, prev=null;
+  for(let i=1;i<pts.length;i++){ const n=Math.max(1,Math.ceil(dist(pts[i-1],pts[i])/10));
+    for(let k=i===1?0:1;k<=n;k++){ const p=between(pts[i-1],pts[i],k/n); if(prev) along+=dist(prev,p); prev=p; line.push({q:xy(p.lat,p.lon),along}); } }
+  const box=[Math.min(...line.map(o=>o.q[0])),Math.max(...line.map(o=>o.q[0])),Math.min(...line.map(o=>o.q[1])),Math.max(...line.map(o=>o.q[1]))];
+  return{line,xy,box};
+}
+// 図形1つと経路の距離(km)。遠いと分かるものは null
+function near(sh,r,limit){
+  const q=sh.pts.map(p=>r.xy(p[0],p[1])), extra=sh.type==="circle"?sh.r/1000:sh.type==="line"&&sh.half?sh.half/1000:0, m=limit+extra;
+  if(Math.min(...q.map(p=>p[0]))>r.box[1]+m||Math.max(...q.map(p=>p[0]))<r.box[0]-m||Math.min(...q.map(p=>p[1]))>r.box[3]+m||Math.max(...q.map(p=>p[1]))<r.box[2]-m) return null;
+  const segs=[];
+  if(sh.type==="line"||sh.type==="area"){ for(let i=1;i<q.length;i++) segs.push([q[i-1],q[i]]); if(sh.type==="area") segs.push([q[q.length-1],q[0]]); }
+  else for(const p of q) segs.push([p,p]);
+  let best=Infinity, along=0; const take=(d,a)=>{ if(d<best){best=d;along=a;} };
+  for(let i=1;i<r.line.length;i++){
+    const a=r.line[i-1], b=r.line[i], L=b.along-a.along;
+    if(sh.type==="area"&&inside(a.q,q)) take(0,a.along);
+    for(const [c,d] of segs){
+      if(cross(a.q,b.q,c,d)) take(0,a.along+L/2);
+      for(const p of [c,d]){ const h=segPoint(p,a.q,b.q); take(h.d,a.along+L*h.t); }
+      take(segPoint(a.q,c,d).d,a.along); take(segPoint(b.q,c,d).d,b.along);
+    }
+  }
+  return{d:Math.max(0,best-extra),along};
+}
+function entry(n,head){
+  const d=document.createElement("div"), b=document.createElement("b"), p=document.createElement("p"), pre=document.createElement("pre"); d.className="ntit";
+  b.textContent=(head?head+" ":"")+n.ap+" "+nameOf(n.ap)+" "+n.id+(n.on?"(期間中)":"(予定)");
+  p.className="sub"; p.textContent=ntTime(n.start)+" ～ "+ntTime(n.end)+"(日本時間)"+(n.schedule?" / 時間帯(UTC): "+n.schedule:"")+(n.lower||n.upper?" / 高度: "+(n.lower||"")+" ～ "+(n.upper||""):"");
+  pre.textContent=n.text; d.append(b,p);
+  if(n.shapes.length&&partly(n.text,n.shapes)){ const w=document.createElement("p"); w.textContent="⚠ 座標の一部を読み取れていません。本文で範囲を確認してください。"; d.append(w); }
+  d.append(pre); return d;
+}
+function show(){
+  const box=$("ntlist"), stat=$("ntstat");
+  if(ntLayer) ntLayer.clearLayers(); else if(map) ntLayer=L.layerGroup().addTo(map);
+  box.replaceChildren();
+  if(!items){ stat.textContent=failed?"ノータムを読み込めません。公式の情報で確認してください。":"読み込み中…"; return; }
+  const now=Date.now(), until=$("ntwhen").value==="now"?now:$("ntwhen").value==="day"?now+86400000:Infinity;
+  const limit=+$("ntw").value*NM, r=routeLine(), hit=[], noPos=[], ends=[pts[0].code,pts[pts.length-1].code];
+  for(const n of items){
+    const s=ntMs(n.start), e=ntMs(n.end); if((e!==null&&e<=now)||(s!==null&&s>until)) continue;
+    n.on=s===null||s<=now;
+    if(!n.shapes.length){ if(ends.includes(n.ap)) noPos.push(n); continue; }
+    let best=null; for(const sh of n.shapes){ const x=near(sh,r,limit); if(x&&x.d<=limit&&(!best||x.d<best.d)) best=x; }
+    if(best) hit.push({n,...best});
+  }
+  hit.sort((a,b)=>a.along-b.along||a.d-b.d);
+  const late=Date.now()/1000-fetched>10800;
+  stat.textContent="経路の左右"+$("ntw").value+"NMにかかるもの "+hit.length+"件。取得: "+jst(fetched)+"(日本時間)"+(late?" 自動取得が遅れているか、止まっています。":"")+(failed?" 再読み込みに失敗したため、前に取得した内容です。":"");
+  for(const h of hit) box.append(entry(h.n,"【出発から"+Math.round(h.along/NM)+"NM・"+(h.d<0.5*NM?"経路上":"経路から"+Math.round(h.d/NM)+"NM")+"】"));
+  if(noPos.length){ const t=document.createElement("h3"); t.textContent="出発・到着の空港の、座標がないノータム "+noPos.length+"件"; box.append(t,...noPos.map(n=>entry(n))); }
+  if(!ntLayer||!$("ntmap").checked) return;
+  for(const {n} of hit){
+    const color=catOf(n.q)[3], style={color,weight:2,fillOpacity:.12,dashArray:n.on?null:"5 5",interactive:false};
+    const dot=ll=>L.circleMarker(ll,{radius:6,color:"#fff",weight:1.5,fillColor:color,fillOpacity:n.on?.95:.45,bubblingMouseEvents:false})
+      .on("click",ev=>{ const c=document.createElement("div"); c.className="ntpop"; c.append(entry(n));
+        L.popup({maxWidth:Math.min(420,innerWidth-60)}).setLatLng(ev.latlng).setContent(c).openOn(map); }).addTo(ntLayer);
+    for(const sh of n.shapes){
+      if(!near(sh,r,limit)) continue;
+      if(sh.type==="circle"){ for(const p of sh.pts){ L.circle(p,{...style,radius:sh.r}).addTo(ntLayer); dot(p); } }
+      else if(sh.type==="area"){ L.polygon(sh.pts,style).addTo(ntLayer); dot(L.latLngBounds(sh.pts).getCenter()); }
+      else if(sh.type==="line"){ L.polyline(sh.pts,{...style,weight:3}).addTo(ntLayer); dot(sh.pts[0]); }
+      else for(const p of sh.pts) dot(p);
+    }
+  }
+}
+const URL_=["localhost","127.0.0.1"].includes(location.hostname)?"notam.json":"https://raw.githubusercontent.com/macccoto/flight-weather/data-notam/notam.json";
+async function load(){
+  try{
+    const res=await fetch(URL_,{cache:"no-cache"}); if(!res.ok) throw res.status;
+    const j=await res.json(), seen=new Set(), list=[];
+    for(const [code,l] of Object.entries(j.notam)) for(const n of l){
+      const key=n.id+"|"+n.text; if(seen.has(key)) continue; seen.add(key);
+      list.push({...n,ap:code,text:String(n.text||""),shapes:shapes(String(n.text||""))});
+    }
+    items=list; fetched=j.fetched; failed=false;
+  }catch(e){ failed=true; }
+  show();
+}
+for(const id of ["ntw","ntwhen","ntmap"]) $(id).onchange=show;
+window.ntRoute=show; load(); setInterval(load,600000);
+})();
 </script>
 </body>
 </html>
