@@ -68,6 +68,8 @@ ul.plain{padding-left:1.2em;margin:4px 0;font-size:.9rem}
 .ntit pre,.ntpop pre{white-space:pre-wrap;word-break:break-word;font-size:.75rem}
 #ntlist{max-height:480px;overflow:auto}
 .ntpop{max-height:240px;overflow:auto;min-width:220px;color:#1d2420}
+.icechk{display:flex;flex-direction:row;gap:6px;align-items:center;margin:6px 0}
+.icechk input{width:auto;min-height:0;flex:none;margin:0}
 </style>
 </head>
 <body>
@@ -123,11 +125,13 @@ ul.plain{padding-left:1.2em;margin:4px 0;font-size:.9rem}
   <p class="sunset"></p>
   <input id="time" type="range" min="0" step="1" aria-label="予報の時刻">
   <div class="row"><button id="prev" type="button">◀ 1時間前</button><button id="next" type="button">1時間後 ▶</button></div>
+  <label class="icechk"><input type="checkbox" id="ice" checked>着氷に注意する所を色で出す(目安)</label>
   <canvas id="cv" role="img" aria-label="経路の断面図。数値は下の表と、図をタップしたときの表示で確認できます"></canvas>
   <p id="read">図をタップすると、その地点と高さの値が出ます。</p>
   <ul class="key">
     <li><i style="color:#d9480f"></i>飛ぶ高度</li>
     <li><i class="b" style="background:#7c93a8"></i>雲量(濃いほど多い)</li>
+    <li><i class="b" style="background:rgba(160,50,170,.75)"></i>着氷に注意(雲量50%以上で0〜−20℃)</li>
     <li><i style="color:#1565c0"></i>0℃</li>
     <li><i style="color:#1565c0;border-top:1px dashed"></i>10℃ごと</li>
     <li><i class="b" style="background:#7a6a55"></i>真下の地形</li>
@@ -147,7 +151,8 @@ ul.plain{padding-left:1.2em;margin:4px 0;font-size:.9rem}
   <ul class="plain">
     <li>元は気象庁のメソモデル(MSM)の予報です。約11km間隔、気圧面は3時間ごとのデータで、間の時刻は補間です。小さな雲、山あいの風、霧は表せません。</li>
     <li>雲量は湿度などから推定された値です。雲底や雲頂の高さとしては使えません。</li>
-    <li>着氷や乱気流の予測はしていません。</li>
+    <li>紫の所は、予報の雲量が50%以上で気温が0〜−20℃の所です。着氷の予報ではありません。紫がない所でも着氷はありえます(雨の中や、雲が予報に出ていない所など)。SIGMETや悪天予想図で必ず確認してください。</li>
+    <li>乱気流の予測はしていません。</li>
     <li>高さは平均海面からの目安です。高度計の指示とは、気圧や気温のぶんずれます。</li>
     <li>矢羽は上が北です。短い羽が5kt、長い羽が10kt、三角が50kt。</li>
     <li>地形は粗い標高データで、山頂や鉄塔、送電線、建物が抜けることがあります。</li>
@@ -527,7 +532,8 @@ function draw(){
   // 雲と気温の格子
   const s=4,nx=Math.ceil((x1-x0)/s),ny=Math.ceil((y1-y0)/s),T=[];
   for(let j=0;j<=ny;j++){T.push([]);for(let i=0;i<=nx;i++){const x=Math.min(x1,x0+i*s),y=Math.max(y0,y1-j*s),v=field(cols,iX(x),iY(y));T[j].push(v?v.t:null);
-    if(v&&v.c>3&&i<nx&&j<ny){g.fillStyle=`rgba(96,122,146,${Math.min(.85,v.c/100*.85).toFixed(3)})`;const w=Math.min(s,x1-x);const yy=Math.max(y0,y-s);g.fillRect(x,yy,w,y-yy);}}}
+    const icy=$("ice").checked&&v&&v.c>=50&&v.t<=0&&v.t>=-20;
+    if(v&&v.c>3&&i<nx&&j<ny){g.fillStyle=`rgba(96,122,146,${Math.min(.85,v.c/100*.85).toFixed(3)})`;const w=Math.min(s,x1-x);const yy=Math.max(y0,y-s);g.fillRect(x,yy,w,y-yy);if(icy){g.fillStyle="rgba(190,40,190,.34)";g.fillRect(x,yy,w,y-yy);}}}}
   // 目盛り
   g.font="11px system-ui,sans-serif";g.textBaseline="middle";g.lineWidth=1;const st=top>14000?5000:2000;
   for(let f=0;f<=top;f+=st){g.strokeStyle="rgba(0,0,0,.13)";g.beginPath();g.moveTo(x0,Y(f*FT));g.lineTo(x1,Y(f*FT));g.stroke();g.fillStyle="#333";g.textAlign="right";g.fillText(f.toLocaleString(),x0-5,Y(f*FT));}
@@ -604,6 +610,7 @@ $("addll").onclick=()=>{const p=parseLL($("ll").value);if(!p)return say("緯度�
 $("ll").onkeydown=e=>{if(e.key==="Enter")$("addll").click();};
 $("cs3").onclick=()=>{const a=ap("RJBK");pts=[asPt(a,2500),{name:"CS3",...CS3_MID,alt:2500},asPt(a,2500)];$("altall").value=2500;changed();fit();make(false);};
 $("go").onclick=()=>make(false);$("demo").onclick=()=>make(true);
+$("ice").onchange=()=>{if(data)draw();};
 $("time").oninput=e=>{ti=+e.target.value;draw();};
 $("prev").onclick=()=>{if(ti>0){ti--;draw();}};$("next").onclick=()=>{if(ti<data.time.length-1){ti++;draw();}};
 $("cv").onclick=e=>{const r=$("cv").getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;if(!G||x<G.x0||x>G.x1||y<G.y0||y>G.y1)return;cursor={d:G.iX(x),h:G.iY(y)};draw();};

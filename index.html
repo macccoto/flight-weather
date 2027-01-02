@@ -245,6 +245,29 @@ figure .pic[hidden]{display:none}
   <figure data-fig="aerodrome"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_ajpn_cmnt_aerodrome.html">航空気象解説報(飛行場)</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_ajpn_cmnt_aerodrome.html"><img alt="航空気象解説報(飛行場)" referrerpolicy="no-referrer" hidden></a></figure>
   <figure data-fig="fxjp"><figcaption><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/awfo_fxjp106/awfo_fxjp106.html">国内航空路予想断面図</a><span class="sub">読み込み中…</span></figcaption><a class="pic" target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/awfo_fxjp106/awfo_fxjp106.html"><img alt="国内航空路予想断面図" referrerpolicy="no-referrer" hidden></a></figure>
 </details>
+<details data-id="ifr">
+  <summary>IFR向けの資料</summary>
+  <p class="sub">気象庁などのページが開きます。最低気象条件や代替飛行場の要否は、このページでは判定しません。AIPなどの公式の資料で確認してください。</p>
+  <h3>飛行場</h3>
+  <ul>
+    <li><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_taf.html">飛行場時系列予報・時系列情報</a></li>
+    <li><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_comment.html">飛行場気象解説情報</a></li>
+  </ul>
+  <h3>空域・航空路</h3>
+  <ul>
+    <li><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/awfo_fbjp112/awfo_fbjp112.html">国内悪天12時間予想図</a></li>
+    <li><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_ajpn_cmnt_fukuokafir.html">全国航空気象解説報(福岡FIR)</a></li>
+    <li><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/airinfo/data/awfo_low-level_detailed-sigwx.html">下層悪天予想図(詳細版)</a></li>
+  </ul>
+  <h3>実況</h3>
+  <ul>
+    <li><a target="_blank" rel="noopener" href="https://www.jma.go.jp/bosai/map.html#contents=windprofiler">ウィンドプロファイラ(上空の風)</a></li>
+    <li><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/omaad/aviation/jp/cci/">積乱雲情報</a></li>
+    <li><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/omaad/aviation/jp/fog/">霧の資料</a></li>
+    <li><a target="_blank" rel="noopener" href="https://www.data.jma.go.jp/vaac/data/indexj.html">航空路火山灰情報(東京VAAC)</a></li>
+  </ul>
+  <p class="sub">経路の雲と気温、着氷に注意する所の目安は<a href="route.html">経路の断面図</a>で見られます。</p>
+</details>
 <details data-id="flights" open>
   <summary>近くの空港の発着情報</summary>
   <p class="sub" id="flnote"></p>
@@ -287,6 +310,7 @@ figure .pic[hidden]{display:none}
     <li>画面の明るさを、自動・ホワイト・ダークから選べるようにしました。</li>
     <li>ノータムに、RJJJ(全国の空域・航空路など)の分を足しました。</li>
     <li>経路の断面図のページで、経路の近くのノータムを見られるようにしました。</li>
+    <li>「IFR向けの資料」の欄を足し、経路の断面図に、着氷に注意する所の目安を色で出すようにしました。</li>
   </ul>
   <p class="sub">2026年12月23日</p>
   <ul>
@@ -514,7 +538,7 @@ function hm(ms){
 
 <script>
 const KEY="wxpage.v1", sel=document.getElementById("ap"), box=document.getElementById("groups");
-const initialOrder=[...box.children].map(e=>e.dataset.id), initialOpen={metar:true,notam:true,now:true,upper:false,forecast:false,airspace:true,flights:true,links:false,sky:false};
+const initialOrder=[...box.children].map(e=>e.dataset.id), initialOpen={metar:true,notam:true,now:true,upper:false,forecast:false,airspace:true,ifr:false,flights:true,links:false,sky:false};
 let bulk=false;
 let state={};
 try{ state=JSON.parse(localStorage.getItem(KEY))||{}; }catch(e){}
