@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ノータムマップ(試作版)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<style>
+:root{--bg:#f6f6f3;--card:#fff;--ink:#1d2420;--sub:#59635d;--line:#d8dcd7;--accent:#1f6b4f;--warn:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#141715;--card:#1e2320;--ink:#e8ebe8;--sub:#a3ada6;--line:#333a35;--accent:#7fd0ac;--warn:#ff9d94}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,sans-serif;line-height:1.6}
+main{max-width:1000px;margin:0 auto;padding:12px}
+h1{font-size:1.3rem;margin:4px 0}
+a{color:var(--accent)}
+.sub{color:var(--sub);font-size:.85rem;margin:4px 0}
+.old{color:var(--warn);font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:8px 0}
+select,button{min-height:40px;font:inherit;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:4px 10px}
+label.chk{display:flex;gap:5px;align-items:center;min-height:32px}
+label.chk i{width:.9em;height:.9em;border-radius:50%}
+#map{height:min(70vh,640px);min-height:360px;border:1px solid var(--line);border-radius:8px}
+.ap{background:#fff;color:#000;border:2px solid #333;border-radius:4px;font:700 12px/18px system-ui,sans-serif;text-align:center;white-space:nowrap}
+.pop{max-height:260px;overflow:auto;color:#1d2420;min-width:220px}
+.pop h2{font-size:.9rem;margin:0 0 4px}
+.pop div{border-top:1px solid #ccc;padding:6px 0}
+.pop p{margin:0;font-size:.8rem}
+.pop pre{margin:4px 0 0;white-space:pre-wrap;word-break:break-word;font-size:.75rem}
+</style>
+</head>
+<body>
+<main>
+<p><a href="index.html">← 気象資料まとめ</a>　<a href="route.html">経路の断面図 →</a></p>
+<h1>ノータムマップ(試作版)</h1>
+<p class="sub">運航の判断には使わないでください。必ず公式の最新のノータムを確認してください。地図に何もない所でも、ノータムがないことの確認にはなりません。</p>
+<p class="sub" id="stat">読み込み中…</p>
+<div class="row">
+  <label for="ap">空港</label><select id="ap"></select>
+  <label for="when">期間</label><select id="when"><option value="now">今有効なもの</option><option value="day">今と24時間以内に始まるもの</option><option value="all">予定もすべて</option></select>
+</div>
+<div class="row" id="cats"></div>
+<div id="map"></div>
+<p class="sub" id="count"></p>
+<p class="sub">丸と線・囲みは、ノータムの本文に書かれた座標から描いたものです。読み取り間違いがありえます。四角の数字は、本文に座標がないノータムの件数で、空港の位置にまとめています。押すと中身が読めます。</p>
+<p class="sub">出典: 航空局 SWIM デジタルノータムリクエストサービスから自動取得したものを加工して地図にしています。このページは国の公式ページではありません。空港を指定して取得した分だけで、飛行情報区(RJJJ)全体のノータムは含みません。</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<script>
+const AIRPORTS = [["RJCW","稚内",45.4044,141.8022],["RJCR","礼文",45.455,141.0392],["RJER","利尻",45.2419,141.1875],["RJEB","紋別",44.3042,143.4042],["RJCM","女満別",43.8806,144.1642],["RJCN","中標津",43.5775,144.96],["RJCS","計根別",43.4247,144.7414],["RJCK","釧路",43.0408,144.1931],["RJCB","帯広",42.7333,143.2172],["RJCT","帯広(十勝・駐屯地)",42.8903,143.1583],["RJEC","旭川",43.6708,142.4475],["RJCA","旭川駐屯地",43.7947,142.3658],["RJCO","札幌(丘珠)",43.1175,141.3814],["RJCC","新千歳",42.7753,141.6925],["RJCJ","千歳基地",42.7944,141.6664],["RJCY","八雲",42.2456,140.2669],["RJ04","鹿部",42.0447,140.7931],["RJCH","函館",41.77,140.8219],["RJEO","奥尻",42.0717,139.4328],["RJSA","青森",40.7333,140.6886],["RJSM","三沢",40.7053,141.3719],["RJSH","八戸",40.5519,141.4672],["RJSO","大湊",41.2328,141.1322],["RJSR","大館能代",40.1919,140.3717],["RJSK","秋田",39.6156,140.2186],["RJSI","花巻",39.4286,141.1353],["RJSS","仙台",38.1397,140.9169],["RJSU","霞目",38.2356,140.9231],["RJST","松島基地",38.4031,141.2119],["RJSC","山形",38.4119,140.3711],["RJSY","庄内",38.8122,139.7872],["RJSF","福島",37.2275,140.4281],["RJAH","茨城(百里)",36.1817,140.4147],["RJAK","霞ヶ浦",36.0344,140.1931],["RJTU","北宇都宮",36.5147,139.8706],["RJTS","相馬原",36.4347,138.9531],["RJTJ","入間",35.8419,139.4106],["RJTY","横田",35.7486,139.3486],["RJTC","立川",35.7108,139.4031],["RJTF","調布",35.6717,139.5281],["RJTT","羽田",35.5533,139.7811],["RJAA","成田",35.7653,140.3856],["RJTL","下総",35.7989,140.0122],["RJTK","木更津",35.3983,139.9099],["RJTE","館山",34.9875,139.8319],["RJTA","厚木",35.4547,139.45],["RJTO","大島",34.7819,139.3603],["RJAN","新島",34.3694,139.2686],["RJAZ","神津島",34.1894,139.1336],["RJTQ","三宅島",34.0736,139.5603],["RJTH","八丈島",33.115,139.7858],["RJAW","硫黄島",24.7867,141.3242],["RJAM","南鳥島",24.2897,153.9792],["RJSN","新潟",37.9558,139.1117],["RJSD","佐渡",38.0611,138.4142],["RJNT","富山",36.6483,137.1875],["RJNW","能登",37.2933,136.9622],["RJNK","小松",36.3939,136.4075],["RJNF","福井",36.1428,136.2239],["RJAF","松本",36.1667,137.9228],["RJNS","静岡",34.7961,138.1894],["RJNY","静浜",34.8128,138.2981],["RJNH","浜松",34.7503,137.7031],["RJGG","中部",34.8583,136.8053],["RJNA","名古屋(小牧)",35.255,136.9244],["RJNG","岐阜",35.3939,136.8694],["RJOE","明野",34.5339,136.6722],["RJBB","関西",34.4306,135.2303],["RJOO","伊丹",34.7844,135.4392],["RJOY","八尾",34.5961,135.6028],["RJBE","神戸",34.6328,135.2239],["RJBT","但馬",35.5128,134.7869],["RJBD","南紀白浜",33.6622,135.3644],["RJOR","鳥取",35.53,134.1625],["RJOH","米子(美保)",35.4933,133.2392],["RJOC","出雲",35.4136,132.89],["RJOW","石見",34.6764,131.7903],["RJNO","隠岐",36.1783,133.3233],["RJOB","岡山",34.7569,133.8553],["RJBK","岡南",34.5914,133.9333],["RJOA","広島",34.4361,132.9194],["RJOI","岩国",34.145,132.2442],["RJOF","防府北",34.0344,131.5492],["RJDC","山口宇部",33.93,131.2786],["RJOZ","小月",34.0453,131.0522],["RJOT","高松",34.2142,134.0156],["RJOS","徳島",34.1328,134.6064],["RJOP","小松島",34.0053,134.6264],["RJOM","松山",33.8272,132.6997],["RJOK","高知",33.5461,133.6694],["RJFR","北九州",33.8456,131.035],["RJFF","福岡",33.5844,130.4517],["RJFA","芦屋",33.8831,130.6531],["RJFZ","築城",33.685,131.0403],["RJFS","佐賀",33.1497,130.3022],["RJDM","目達原",33.3253,130.4136],["RJFU","長崎",32.9169,129.9136],["RJDU","大村",32.9299,129.9325],["RJDB","壱岐",33.7492,129.7858],["RJDT","対馬",34.285,129.3306],["RJDO","小値賀",33.1908,129.0903],["RJDK","上五島",33.0136,129.1925],["RJFE","福江",32.6664,128.8328],["RJFT","熊本",32.8372,130.8553],["RJDA","天草",32.4822,130.1589],["RJFO","大分",33.4794,131.7372],["ROIT","大分県央",33.0261,131.5056],["RJFM","宮崎",31.8772,131.4486],["RJFN","新田原",32.0836,131.4514],["RJFK","鹿児島",31.8033,130.7169],["RJFY","鹿屋",31.3675,130.8453],["RJFG","種子島",30.605,130.9917],["RJFC","屋久島",30.3856,130.6592],["RJKA","奄美",28.4308,129.7125],["RJKI","喜界",28.3214,129.9281],["RJKN","徳之島",27.8364,128.8814],["RJKB","沖永良部",27.4317,128.7056],["RORY","与論",27.0439,128.4017],["RORE","伊江島",26.7225,127.7869],["RODN","嘉手納",26.3517,127.7694],["ROTM","普天間",26.2708,127.7481],["ROAH","那覇",26.1958,127.6458],["ROKR","慶良間",26.1683,127.2933],["RORA","粟国",26.5928,127.2403],["ROKJ","久米島",26.3636,126.7139],["ROMD","南大東",25.8467,131.2636],["RORK","北大東",25.9447,131.3269],["ROMY","宮古",24.7828,125.295],["RORS","下地島",24.8267,125.1447],["RORT","多良間",24.6539,124.6753],["ROIG","石垣",24.3964,124.245],["ROYN","与那国",24.4675,122.9797],["RORH","波照間",24.0583,123.8039],["RJCI","父島(洲崎)",27.0701,142.1967]];
+
+// 本文の座標(度分秒)と図形を読み取る
+// 秒の小数は、点がある形(55.52)と、点がない形(5552)の両方がある
+const COORD=/(\d{2})(\d{2})(\d{2}(?:\.\d+|\d{2})?)([NS])\s*,?\s*(\d{3})(\d{2})(\d{2}(?:\.\d+|\d{2})?)([EW])/g;
+const sec=v=>Number(v.length===4&&!v.includes(".")?v.slice(0,2)+"."+v.slice(2):v);
+const UNIT={M:1,KM:1000,NM:1852};
+const toM=(v,u)=>Number(v)*UNIT[u];
+function shapes(text){
+  const groups=[]; let last=null;
+  for(const m of text.matchAll(COORD)){
+    const lat=(+m[1]+m[2]/60+sec(m[3])/3600)*(m[4]==="S"?-1:1), lon=(+m[5]+m[6]/60+sec(m[7])/3600)*(m[8]==="W"?-1:1);
+    if(last && /^[\s\-,~]*$/.test(text.slice(last.end,m.index))){ last.pts.push([lat,lon]); }
+    else{ last={pts:[[lat,lon]],before:text.slice(last?last.end:0,m.index),start:m.index}; groups.push(last); }
+    last.end=m.index+m[0].length;
+  }
+  return groups.map((g,i)=>{
+    const head=g.before, tail=text.slice(g.end,groups[i+1]?groups[i+1].start:text.length).slice(0,60);
+    const r=[...head.matchAll(/RADIUS\s*(?:OF\s*)?(\d+(?:\.\d+)?)\s*(KM|NM|M)\b/g)].pop()
+      ||/^\s*(?:WITH\s*)?(?:A\s*)?RADIUS\s*(?:OF\s*)?(\d+(?:\.\d+)?)\s*(KM|NM|M)\b/.exec(tail);
+    const side=[...head.matchAll(/(\d+(?:\.\d+)?)\s*(KM|NM|M)\s*(?:ON\s*)?(?:EITHER|EACH|BOTH)\s*SIDES?/g)].pop();
+    if(side && g.pts.length>1) return {type:"line",pts:g.pts,half:toM(side[1],side[2])};
+    if(r) return {type:"circle",pts:g.pts,r:toM(r[1],r[2])};
+    const closed=g.pts.length>3 && String(g.pts[0])===String(g.pts[g.pts.length-1]);
+    if(g.pts.length>2 && (closed || /BOUNDED|AREA/.test(head))) return {type:"area",pts:g.pts};
+    if(g.pts.length>1 && /LINE/.test(head)) return {type:"line",pts:g.pts};
+    return {type:"points",pts:g.pts};
+  });
+}
+
+// 本文の座標らしい所を、全部は読み取れていないか
+const partly=(text,sh)=>(text.match(/\d[NS]\s*,?\s*\d{6}/g)||[]).length>sh.reduce((k,x)=>k+x.pts.length,0);
+
+const CATS=[
+  ["act","無人機・花火・降下など",/^QW/,"#d9480f"],
+  ["res","制限・注意の空域",/^QR/,"#c2255c"],
+  ["obs","障害物・灯火",/^QO/,"#7048e8"],
+  ["ad","飛行場の施設・灯火",/^Q[MFL]/,"#1971c2"],
+  ["nav","航法・通信・手順",/^Q[CINPS]/,"#2b8a3e"],
+  ["etc","その他",/./,"#555555"]
+];
+const catOf=q=>CATS.find(c=>c[2].test(q||""));
+const ntMs=s=>{ const m=/^(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)/.exec(s||""); return m?Date.UTC(2000+ +m[1],m[2]-1,+m[3],+m[4],+m[5]):null; };
+const jst=ms=>{ const d=new Date(ms+9*3600000), p=n=>String(n).padStart(2,"0");
+  return (d.getUTCMonth()+1)+"/"+d.getUTCDate()+" "+p(d.getUTCHours())+":"+p(d.getUTCMinutes()); };
+const ntTime=s=>{ const t=ntMs(s); return t===null?(s||"不明"):jst(t)+(/EST/.test(s)?"(予定)":""); };
+const airport=c=>AIRPORTS.find(a=>a[0]===c);
+
+const $=id=>document.getElementById(id);
+let data=null, items=[], failed=false, dots=[];
+const map=L.map("map",{preferCanvas:true});
+L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png",{minZoom:5,maxZoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>'}).addTo(map);
+const layer=L.layerGroup().addTo(map);
+
+function popup(latlng,title,list){
+  const box=document.createElement("div"); box.className="pop";
+  const h=document.createElement("h2"); h.textContent=title; box.append(h);
+  for(const n of list){
+    const d=document.createElement("div"), b=document.createElement("b"), p=document.createElement("p"), pre=document.createElement("pre");
+    b.textContent=n.ap+" "+airport(n.ap)[1]+" "+n.id+(n.on?"(期間中)":"(予定)");
+    p.textContent=ntTime(n.start)+" ～ "+ntTime(n.end)+"(日本時間)"+(n.schedule?" / 時間帯(UTC): "+n.schedule:"")+(n.lower||n.upper?" / 高度: "+(n.lower||"")+" ～ "+(n.upper||""):"");
+    pre.textContent=n.text;
+    d.append(b,p);
+    if(n.shapes.length&&partly(n.text,n.shapes)){ const w=document.createElement("p"); w.textContent="⚠ 座標の一部を読み取れていません。本文で範囲を確認してください。"; d.append(w); }
+    d.append(pre); box.append(d);
+  }
+  L.popup({maxWidth:Math.min(420,innerWidth-60),autoPanPaddingTopLeft:[54,10]}).setLatLng(latlng).setContent(box).openOn(map);
+}
+// 丸を押したら、重なっている分もまとめて出す
+function pick(e){
+  const here=map.latLngToContainerPoint(e.latlng);
+  const near=dots.filter(d=>map.latLngToContainerPoint(d.ll).distanceTo(here)<=12);
+  const list=[...new Set(near.map(d=>d.n))];
+  if(list.length) popup(e.latlng,"この場所のノータム "+list.length+"件",list);
+}
+function draw(){
+  layer.clearLayers(); dots=[];
+  if(!data) return;
+  const now=Date.now(), limit=$("when").value==="now"?now:$("when").value==="day"?now+86400000:Infinity;
+  const on=new Set([...document.querySelectorAll("#cats input:checked")].map(c=>c.value));
+  let placed=0, atAirport=0, unread=0; const rest=new Map();
+  for(const n of items){
+    const s=ntMs(n.start), e=ntMs(n.end);
+    if((e!==null&&e<=now) || (s!==null&&s>limit)) continue;
+    const cat=catOf(n.q); if(!on.has(cat[0])) continue;
+    n.on=s===null||s<=now;
+    if(!n.shapes.length){
+      if(/\d{4,}(\.\d+)?[NS]/.test(n.text)) unread++;
+      if(!rest.has(n.ap)) rest.set(n.ap,[]); rest.get(n.ap).push(n); atAirport++; continue;
+    }
+    placed++;
+    const color=cat[3], style={color,weight:2,fillOpacity:.15,dashArray:n.on?null:"5 5",interactive:false};
+    const dot=ll=>{ dots.push({ll:L.latLng(ll),n});
+      L.circleMarker(ll,{radius:6,color:"#fff",weight:1.5,fillColor:color,fillOpacity:n.on?.95:.45,bubblingMouseEvents:false}).on("click",pick).addTo(layer); };
+    for(const sh of n.shapes){
+      if(sh.type==="circle"){ for(const p of sh.pts){ L.circle(p,{...style,radius:sh.r}).addTo(layer); dot(p); } }
+      else if(sh.type==="area"){ L.polygon(sh.pts,style).addTo(layer); dot(L.latLngBounds(sh.pts).getCenter()); }
+      else if(sh.type==="line"){ L.polyline(sh.pts,{...style,weight:3}).addTo(layer); dot(sh.pts[0]);
+        if(sh.half) for(const p of sh.pts) L.circle(p,{...style,radius:sh.half}).addTo(layer); }
+      else for(const p of sh.pts) dot(p);
+    }
+  }
+  for(const [code,list] of rest){
+    const a=airport(code);
+    L.marker([a[2],a[3]],{icon:L.divIcon({className:"ap",html:String(list.length),iconSize:[28,22],iconAnchor:[14,-4]}),title:a[1]})
+      .on("click",ev=>popup(ev.latlng,a[1]+" "+code+": 本文に座標がないノータム "+list.length+"件",list)).addTo(layer);
+  }
+  $("count").textContent="地図の座標に置いた分 "+placed+"件、空港にまとめた分 "+atAirport+"件"+(unread?"(うち座標の書き方を読み取れなかったもの "+unread+"件)":"")+"。";
+}
+function showStat(){
+  const late=data&&Date.now()/1000-data.fetched>10800;
+  $("stat").textContent=!data?(failed?"ノータムを読み込めません。公式の情報で確認してください。":"読み込み中…")
+    :"取得: "+jst(data.fetched*1000)+" 日本時間。今から"+data.days+"日先までの分。"+(late?" 自動取得が遅れているか、止まっています。":"")+(failed?" 再読み込みに失敗したため、前に取得した内容です。":"");
+  $("stat").classList.toggle("old",!!(late||failed));
+}
+const URL_=["localhost","127.0.0.1"].includes(location.hostname)?"notam.json":"https://raw.githubusercontent.com/macccoto/flight-weather/data-notam/notam.json";
+async function load(){
+  try{
+    const r=await fetch(URL_,{cache:"no-cache"}); if(!r.ok) throw r.status;
+    const d=await r.json(), seen=new Set(), list=[];
+    for(const [ap,l] of Object.entries(d.notam)) for(const n of l){
+      const key=n.id+"|"+n.text; if(seen.has(key)||!airport(ap)) continue; seen.add(key);
+      list.push({...n,ap,text:String(n.text||""),shapes:shapes(String(n.text||""))});
+    }
+    data=d; items=list; failed=false;
+  }catch(e){ failed=true; }
+  showStat(); draw();
+}
+
+let saved=null; try{ saved=JSON.parse(localStorage.getItem("wxpage.v1")).ap; }catch(e){}
+const want=new URLSearchParams(location.search).get("ap")||saved;
+for(const a of AIRPORTS) $("ap").add(new Option(a[1]+" "+a[0],a[0]));
+$("ap").value=airport(want)?want:"RJOZ";
+const go=()=>{ const a=airport($("ap").value); map.setView([a[2],a[3]],9); };
+$("ap").onchange=go; $("when").onchange=draw;
+for(const [id,label,,color] of CATS){
+  const l=document.createElement("label"), c=document.createElement("input"), i=document.createElement("i");
+  l.className="chk"; c.type="checkbox"; c.value=id; c.checked=true; c.onchange=draw; i.style.background=color;
+  l.append(c,i,label); $("cats").append(l);
+}
+go(); load(); setInterval(load,600000);
+</script>
+</body>
+</html>
