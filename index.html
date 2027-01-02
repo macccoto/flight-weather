@@ -76,6 +76,14 @@ figure.stale figcaption .sub.old{background:#d9480f;color:#fff;border-radius:6px
 #picklist label{display:flex;gap:8px;align-items:center;font-weight:400;min-height:36px}
 figcaption select{min-height:32px;padding:0 8px}
 figure .pic{display:block}
+figure .pic[hidden]{display:none}
+.player{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:6px 0}
+.player input[type=range]{flex:1 1 160px;min-width:0}
+.player select{min-height:36px}
+.player .frametime{flex-basis:100%;font-size:1.15rem;font-weight:700;margin:0}
+.frames img,.frames canvas{display:block;width:100%;height:auto}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0}
+.legend i{display:inline-block;width:1em;height:1em;vertical-align:-2px;margin-right:4px;border:1px solid var(--line)}
 .help{margin:6px 0;padding:6px 10px}
 .help ul{list-style:disc;padding-left:1.2em;margin:4px 0}
 #stage{position:relative;height:min(440px,100vw);overflow:hidden;background:#fff;border:1px solid var(--line);border-radius:8px;perspective:1600px;touch-action:none;cursor:grab;margin-top:8px}
@@ -88,7 +96,7 @@ figure .pic{display:block}
 #stack .row{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin-top:8px}
 #stack .row label{font-weight:400;margin:0}
 @media print{
-  .help{display:none}
+  .help,.player,.frames{display:none!important}
   figure{break-inside:avoid}
   figcaption a::after{content:" / 出典: 気象庁ホームページ(" attr(href) ")";font-size:8pt}
   [data-fig=asas] figcaption a::after,[data-pdf] figcaption a::after{content:" / 気象庁ホームページ(" attr(href) ")を画像に変換して作成"}
@@ -240,6 +248,9 @@ figure .pic{display:block}
   <summary>更新の履歴</summary>
   <p class="sub">2027年1月2日</p>
   <ul>
+    <li>衛星画像・地上天気図・三十分大気解析を、過去から再生できるようにしました。地上天気図は24・48時間後の予想まで続けて見られます。</li>
+    <li>下層悪天予想図を、3・6・9時間後の順に再生できるようにしました。</li>
+    <li>一部の高層天気図に、色を付けて見るボタンを付けました(原本はそのまま残ります)。</li>
     <li>経路の断面図へのリンクを付けました。</li>
   </ul>
   <p class="sub">2026年12月23日</p>
@@ -763,7 +774,7 @@ addEventListener("afterprint",()=>{
   setTimeout(()=>{ before=null; });
 });
 document.getElementById("print").onclick=async()=>{
-  openForPrint();
+  stopPlayers(); tints.forEach(off=>off()); openForPrint();
   // 読み込み中の図を待つ(最長30秒)
   await Promise.race([Promise.all([loading,loadUpper()]), new Promise(r=>setTimeout(r,30000))]);
   print();
@@ -960,7 +971,7 @@ const FIGS={
   asas:async()=>pdfImage(await head("fcd/yoho/data/wxchart/quick/ASAS_COLOR.pdf"))
 };
 async function show(key){
-  const f=document.querySelector('[data-fig="'+key+'"]'), img=f.querySelector("img"), note=f.querySelector("figcaption .sub");
+  const f=document.querySelector('[data-fig="'+key+'"]'), img=f.querySelector(".pic img"), note=f.querySelector("figcaption .sub");
   const had=!img.hidden;   // 前の図があれば、読み込む間も出しておく
   note.textContent="読み込み中…"; note.classList.remove("old");
   try{
@@ -980,7 +991,7 @@ async function show(key){
 }
 const ft=document.getElementById("ft");
 if(state.ft) ft.value=state.ft;
-const blank=key=>{ document.querySelector('[data-fig="'+key+'"] img').hidden=true; };
+const blank=key=>{ document.querySelector('[data-fig="'+key+'"] .pic img').hidden=true; };
 ft.onchange=()=>{ state.ft=ft.value; save(); blank("low"); loading=show("low"); };
 const fl=document.getElementById("fl");
 for(let n=45;n>=5;n-=2){ const v=String(n).padStart(2,"0"); fl.add(new Option("FL"+v+"0",v)); }
@@ -1032,7 +1043,7 @@ function turn(){
 }
 // 白い地を透明にし、線を層の色にする
 function draw(l){
-  const img=document.querySelector('[data-fig="'+l.fig+'"] img');
+  const img=document.querySelector('[data-fig="'+l.fig+'"] .pic img');
   if(img.hidden||!img.naturalWidth) return false;
   const x=l.canvas.getContext("2d",{willReadFrequently:true}), W=l.canvas.width, H=l.canvas.height;
   x.fillStyle="#fff"; x.fillRect(0,0,W,H);
@@ -1073,6 +1084,178 @@ stack.open=!!state.stack;
 stack.addEventListener("toggle",()=>{ state.stack=stack.open; save(); if(stack.open) buildStack(); });
 turn();
 
+// ---- 過去から再生 ----
+// 原本の図はそのまま残し、再生のあいだだけ隠して別の画像を出す
+const two=n=>String(n).padStart(2,"0");
+const utc=s=>Date.UTC(+s.slice(0,4),s.slice(4,6)-1,+s.slice(6,8),+s.slice(8,10),+s.slice(10,12));
+async function satFrames(band,range){
+  const [count,step]=range==="24"?[24,6]:[18,1], now=Math.floor(Date.now()/600000)*600000;
+  const slots=[...Array(count+1).keys()].reverse().map(i=>now-i*step*600000);
+  // ファイルは毎日上書きされるので、その時刻より後に作られたものだけを使う(前日の図を混ぜない)
+  const got=await Promise.allSettled(slots.map(async t=>{ const d=new Date(t);
+    const f=await head("mscweb/data/himawari/img/jpn/jpn_"+band+"_"+two(d.getUTCHours())+two(d.getUTCMinutes())+".jpg");
+    if(!(f.time>t&&f.time<t+3*3600000)) throw new Error("old");
+    return {t:t+600000,url:full(f.path)+"?v="+f.time}; }));   // 画像に書かれる時刻は、ファイル名の10分後
+  return got.filter(x=>x.status==="fulfilled").map(x=>x.value);
+}
+async function maijiFrames(){
+  const list=await (await fetch(BASE+"airinfo/data/conf/list_maiji.js",{cache:"no-cache"})).text();
+  const level=fl.value;
+  return [...list.matchAll(/ImageInfo\("(\d{14})"/g)].slice(0,24).reverse()
+    .map(m=>({t:utc(m[1]),url:BASE+"airinfo/data/pict/maiji/WANLF1"+level+"_RJTD_"+m[1]+".PNG"}));
+}
+async function asasFrames(){
+  const base="https://www.jma.go.jp/bosai/weather_map/data/";
+  const list=await (await fetch(base+"list.json",{cache:"no-cache"})).json();
+  const base0=n=>utc(n.match(/_010000_(\d{14})_MET/)[1]);
+  const past=list.near.now.map(n=>({t:base0(n),url:base+"png/"+n}));
+  // 実況のあとに、24・48時間後の予想をつなぐ
+  const ahead=[24,48].flatMap(k=>(list.near["ft"+k]||[]).slice(-1).map(n=>({t:base0(n)+k*3600000,url:base+"png/"+n,kind:"【予想・"+k+"時間後】"})))
+    .filter(f=>past.length&&f.t>past[past.length-1].t);
+  return [...past,...ahead];
+}
+async function lowFrames(){   // 対象の時刻は図の VALID TIME に書かれている
+  const got=await Promise.all(["03","06","09"].map(n=>head("airinfo/data/pict/low-level_sigwx/fbos"+n+".png").then(f=>({n:+n,f}),()=>null)));
+  const ok=got.filter(Boolean), latest=Math.max(...ok.map(x=>x.f.time));
+  return ok.filter(x=>latest-x.f.time<2*3600000)   // 発表が古いものは混ぜない
+    .map(x=>({label:"【予想】"+x.n+"時間後(対象の時刻は図の VALID TIME)",url:full(x.f.path)+"?v="+x.f.time}));
+}
+const FRAMES={sat:r=>satFrames("b13",r),satvis:r=>satFrames("b03",r),satwv:r=>satFrames("b08",r),maiji:maijiFrames,asas:asasFrames,low:lowFrames};
+const PLAY={asas:"▶ 過去から予想まで再生",low:"▶ 3→6→9時間後を再生"};
+const players=[];
+const el=(tag,props)=>Object.assign(document.createElement(tag),props);
+for(const [key,frames] of Object.entries(FRAMES)){
+  const fig=document.querySelector('[data-fig="'+key+'"]'), pic=fig.querySelector(".pic");
+  const bar=el("div",{className:"player noprint"}), box=el("div",{className:"frames",hidden:true});
+  const playText=PLAY[key]||"▶ 過去から再生", play=el("button",{type:"button",textContent:playText}), back=el("button",{type:"button",textContent:"最新の図に戻る",hidden:true});
+  const slider=el("input",{type:"range",min:0,max:0,value:0,hidden:true}); slider.setAttribute("aria-label","再生する時刻");
+  const speed=el("select",{hidden:true}); speed.setAttribute("aria-label","再生の速さ");
+  for(const [v,t] of [[900,"遅い"],[500,"普通"],[250,"速い"]]) speed.add(new Option(t,v));
+  speed.value=500;
+  const range=key.startsWith("sat")?el("select",{}):null;
+  if(range){ range.setAttribute("aria-label","再生する範囲"); range.add(new Option("直近3時間(10分ごと)","3")); range.add(new Option("24時間(1時間ごと)","24")); }
+  const label=el("p",{className:"frametime",hidden:true}); label.setAttribute("aria-live","off");
+  const img=el("img",{alt:fig.querySelector("figcaption a").textContent+"(過去からの再生)",referrerPolicy:"no-referrer"});
+  box.append(img); bar.append(play,...(range?[range]:[]),speed,slider,back,label);
+  pic.before(bar,box);
+  let list=[], at=0, timer=null, turnNo=0;
+  const draw=i=>{ at=i; slider.value=i; img.src=list[i].img.src; label.textContent=(list[i].kind||"")+(list[i].label||jst(list[i].t))+"("+(i+1)+"/"+list.length+")"; };
+  const pause=()=>{ clearTimeout(timer); timer=null; play.textContent=playText; };
+  const tick=()=>{ timer=setTimeout(()=>{ draw((at+1)%list.length); tick(); }, +speed.value*(at===list.length-1?3:1)); };
+  const stop=()=>{ turnNo++; pause(); list=[]; play.disabled=false; box.hidden=back.hidden=slider.hidden=speed.hidden=label.hidden=true; pic.hidden=false; };
+  const run=()=>{ play.textContent="■ 停止"; tick(); };
+  play.onclick=async()=>{
+    if(timer){ pause(); return; }
+    if(list.length){ run(); return; }
+    const mine=++turnNo; play.disabled=true; play.textContent="読み込み中…";
+    let ok=[];
+    try{
+      const all=await frames(range&&range.value);
+      ok=(await Promise.allSettled(all.map(async f=>{ f.img=new Image(); f.img.referrerPolicy="no-referrer"; f.img.src=f.url; await f.img.decode(); return f; })))
+        .filter(x=>x.status==="fulfilled").map(x=>x.value);
+    }catch(e){ ok=[]; }
+    if(mine!==turnNo) return;   // 読み込み中に止められた
+    play.disabled=false;
+    if(ok.length<2){ play.textContent=playText; label.hidden=false; label.textContent="再生する図を取得できませんでした。"; return; }
+    list=ok; slider.max=list.length-1; pic.hidden=true; box.hidden=back.hidden=slider.hidden=speed.hidden=label.hidden=false;
+    draw(0); run();
+  };
+  slider.oninput=()=>{ pause(); draw(+slider.value); };
+  back.onclick=stop;
+  if(range) range.onchange=()=>{ if(list.length){ stop(); play.onclick(); } };
+  players.push({key,stop});
+}
+const stopPlayers=()=>{ for(const p of players) p.stop(); };
+addEventListener("beforeprint",stopPlayers);
+fl.addEventListener("change",()=>players.find(p=>p.key==="maiji").stop());
+ft.addEventListener("change",()=>players.find(p=>p.key==="low").stop());
+
+// ---- 白黒図の色付け ----
+// 模様を決まったルールで見分けて、色を重ねるだけ。線と数字は原本のまま(生成AIは使わない)
+function inkOf(img){   // 黒い所を1にする
+  const W=img.naturalWidth, H=img.naturalHeight, c=document.createElement("canvas"); c.width=W; c.height=H;
+  const x=c.getContext("2d",{willReadFrequently:true}); x.drawImage(img,0,0);
+  const p=x.getImageData(0,0,W,H).data, b=new Uint8Array(W*H);
+  for(let i=0;i<b.length;i++) b[i]=p[i*4]<170?1:0;
+  return {b,W,H,c,x};
+}
+function dotted({b,W,H},mask){   // 格子状に並ぶ小さい点(湿っている所)
+  const seen=new Uint8Array(W*H), dots=[], st=[];
+  for(let s=0;s<W*H;s++){
+    if(!b[s]||seen[s]) continue;
+    let x0=W,x1=0,y0=H,y1=0,n=0; st.push(s); seen[s]=1;
+    while(st.length){
+      const i=st.pop(), X=i%W, Y=(i/W)|0; n++;
+      if(X<x0)x0=X; if(X>x1)x1=X; if(Y<y0)y0=Y; if(Y>y1)y1=Y;
+      for(const j of [X+1<W?i+1:-1, X>0?i-1:-1, i+W<W*H?i+W:-1, i-W]) if(j>=0&&b[j]&&!seen[j]){ seen[j]=1; st.push(j); }
+    }
+    const w=x1-x0+1, h=y1-y0+1;
+    if(w>=2&&w<=7&&h>=2&&h<=7&&n>=w*h*0.7) dots.push({x:(x0+x1)>>1,y:(y0+y1)>>1});
+  }
+  // 数字の小数点などを除くため、縦か横の近くに点が2つ以上あるものだけを使う
+  const near=(a,d)=>{ const dx=Math.abs(a.x-d.x), dy=Math.abs(a.y-d.y); const step=v=>(v>=11&&v<=14)||(v>=23&&v<=27); return (dy<=2&&step(dx))||(dx<=2&&step(dy)); };   // 点の間隔は約12px
+  dots.sort((a,d)=>a.y-d.y);
+  for(let i=0;i<dots.length;i++){
+    const a=dots[i]; let n=0;
+    for(let j=i-1;j>=0&&a.y-dots[j].y<=27;j--) if(near(a,dots[j])) n++;
+    for(let j=i+1;j<dots.length&&dots[j].y-a.y<=27;j++) if(near(a,dots[j])) n++;
+    if(n>=2) mask.fillRect(a.x-10,a.y-10,21,21);
+  }
+}
+function hatched({b,W,H},mask,colorAt){   // 等間隔の縦線(12px間隔)
+  const v=new Uint8Array(W*H);
+  for(let X=0;X<W;X++){ let s=-1; for(let Y=0;Y<=H;Y++){
+    const on=Y<H&&b[Y*W+X];
+    if(on&&s<0) s=Y;
+    if(!on&&s>=0){ if(Y-s>=14) for(let y=s;y<Y;y++) v[y*W+X]=1; s=-1; }
+  } }
+  const m=new Uint8Array(W*H);
+  for(let y=0;y<H;y++){
+    const xs=[];
+    for(let X=0,s=-1;X<=W;X++){ const on=X<W&&v[y*W+X]; if(on&&s<0)s=X; if(!on&&s>=0){ if(X-s<=4) xs.push((s+X-1)>>1); s=-1; } }
+    const has=new Set(xs), next=x=>[12,11,13].map(d=>x+d).find(n=>has.has(n));
+    for(const x of xs){ const a=next(x), c=a&&next(a); if(c) m.fill(1,y*W+x-4,y*W+c+5); }   // 3本以上並ぶ所だけ
+  }
+  // 線や数字で途切れた短いすき間を縦に埋める
+  for(let X=0;X<W;X++){ let last=-1; for(let Y=0;Y<H;Y++){ if(!m[Y*W+X]) continue; if(last>=0&&Y-last>1&&Y-last<=24) for(let y=last+1;y<Y;y++) m[y*W+X]=1; last=Y; } }
+  for(let y=0;y<H;y++){ mask.fillStyle=colorAt(y/H); for(let X=0,s=-1;X<=W;X++){ const on=X<W&&m[y*W+X]; if(on&&s<0)s=X; if(!on&&s>=0){ mask.fillRect(s,y,X-s,1); s=-1; } } }
+}
+const TINTS={
+  aupq78:{legend:[["#7ed67e","点の所: 湿っている(T-Td が3℃未満)。雲の目安"]], paint:(src,m)=>{ m.fillStyle="#7ed67e"; dotted(src,m); }},
+  axfe578:{legend:[["#ffe066","上の図の縦線: 渦度が正"],["#ffab66","下の図の縦線: 上昇流(700hPa)"]], paint:(src,m)=>hatched(src,m,y=>y<0.5?"#ffe066":"#ffab66")},
+  fxfe502:{legend:[["#ffe066","上の図の縦線: 渦度が正(500hPa)"]], paint:(src,m)=>hatched(src,m,y=>y<0.5?"#ffe066":"transparent")},
+  fxfe5782:{legend:[["#7ed67e","縦線の所: 湿っている(700hPa、T-Td が3℃未満)"]], paint:(src,m)=>hatched(src,m,()=>"#7ed67e")}
+};
+function tinted(img,key){
+  const src=inkOf(img), over=document.createElement("canvas"); over.width=src.W; over.height=src.H;
+  TINTS[key].paint(src,over.getContext("2d"));
+  src.x.globalCompositeOperation="multiply"; src.x.globalAlpha=0.8; src.x.drawImage(over,0,0);
+  return src.c;
+}
+const tints=[];
+for(const key of Object.keys(TINTS)){
+  const fig=document.querySelector('[data-fig="'+key+'"]'), pic=fig.querySelector(".pic"), img=pic.querySelector("img");
+  const bar=el("div",{className:"player noprint"}), box=el("div",{className:"frames",hidden:true});
+  const button=el("button",{type:"button",textContent:"色を付ける"}); button.setAttribute("aria-pressed","false");
+  const legend=el("div",{className:"legend noprint",hidden:true});
+  for(const [color,text] of TINTS[key].legend){ const s=el("span",{}), i=el("i",{}); i.style.background=color; s.append(i,text); legend.append(s); }
+  const note=el("p",{className:"sub noprint",hidden:true,textContent:"色は自動で付けた目安です。見落としや塗り間違いがあります。原本で確認してください。気象庁ホームページの図を加工して作成。"});
+  bar.append(button); pic.before(bar,legend,note,box);
+  let on=false;
+  const update=()=>{
+    button.textContent=on?"原本に戻す":"色を付ける"; button.setAttribute("aria-pressed",on);
+    if(on&&img.naturalWidth&&!img.hidden){ box.replaceChildren(tinted(img,key)); box.hidden=legend.hidden=note.hidden=false; pic.hidden=true; }
+    else { box.hidden=legend.hidden=note.hidden=true; box.replaceChildren(); pic.hidden=false; }
+  };
+  button.onclick=async()=>{
+    if(!on){ button.disabled=true; button.textContent="読み込み中…"; await loadUpper(); button.disabled=false; }
+    on=!on; update();
+  };
+  img.addEventListener("load",()=>{ if(on) setTimeout(update); });   // 図が新しくなったら塗り直す
+  tints.push(()=>{ on=false; update(); });
+}
+addEventListener("beforeprint",()=>tints.forEach(off=>off()));
+
 const loadAll=()=>{
   upperLoading=null;
   const rest=Promise.all(Object.keys(FIGS).filter(k=>!UPPER.includes(k)).map(show));
@@ -1097,7 +1280,7 @@ function setBulk(on){
 bulkButton.onclick=()=>{ setBulk(!bulk); scrollTo(0,0); };
 let lastCheck=0;
 async function refresh(){
-  lastCheck=Date.now();
+  lastCheck=Date.now(); stopPlayers();
   await Promise.all([loadWx(),loadNotam(),loadAll()]); if(stack.open) await buildStack();
   document.getElementById("checked").textContent="最後の確認: "+jst(lastCheck)+"(10分ごとに自動)";
 }
